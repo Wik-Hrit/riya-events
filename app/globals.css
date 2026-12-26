@@ -1,0 +1,29 @@
+:root {
+  --paper: #f7f3ec;
+  --ink: #23201b;
+  --quiet: #6b6459;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 1.0625rem/1.5 system-ui, sans-serif;
+}
+
+main {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 18vh 1.5rem 4rem;
+}
+
+h1 {
+  margin: 0 0 1rem;
+  font: 400 clamp(2rem, 7vw, 3.25rem) / 1.12 Georgia, serif;
+  text-wrap: balance;
+}
+
+p {
+  margin: 0;
+  color: var(--quiet);
+}

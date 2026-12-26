@@ -1,0 +1,24 @@
+{
+  "name": "riya-events",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "test": "node --test lib/*.test.ts",
+    "db": "node --env-file=.env.local scripts/setup-db.mjs",
+    "send": "node --env-file=.env.local scripts/send.mjs"
+  },
+  "dependencies": {
+    "next": "^16.5.3",
+    "postgres": "^4.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^5.9.3"
+  }
+}
