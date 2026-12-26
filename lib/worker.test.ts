@@ -1,0 +1,189 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { after, before, beforeEach, test } from "node:test";
+import { PGlite } from "@electric-sql/pglite";
+import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
+
+// These tests use a real temporary Postgres and real web servers.
+const PORT = 5599;
+const pg = await PGlite.create();
+const pgServer = new PGLiteSocketServer({ db: pg, port: PORT, maxConnections: 10 });
+await pgServer.start();
+process.env.DATABASE_URL = `postgres://postgres:postgres@127.0.0.1:${PORT}/postgres?sslmode=disable`;
+process.env.DATABASE_CONNECTIONS = "1"; // The temporary database has only one session to share.
+const { sql } = await import("./db.ts");
+const { runWorker } = await import("./worker.ts");
+
+// A pretend app. `answer` decides the status for each event body.
+function pretendApp() {
+  const app = { received: [] as string[], ids: [] as string[], answer: async (_body: string) => 200 };
+  const server = createServer(async (request, response) => {
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    app.received.push(body);
+    app.ids.push(String(request.headers["webhook-id"]));
+    response.writeHead(await app.answer(body)).end("answer");
+  });
+  return Object.assign(app, { server });
+}
+let store = pretendApp();
+let email = pretendApp();
+
+before(async () => {
+  await sql.unsafe(await readFile("db/schema.sql", "utf8"));
+});
+
+beforeEach(async () => {
+  for (const app of [store, email]) app.server.close();
+  store = pretendApp();
+  email = pretendApp();
+  await sql`truncate events, deliveries, attempts restart identity`;
+  await sql`update apps set last_success_at = null, down_since = null, next_test_at = null, turn_ends_at = null`;
+  for (const [id, app] of [["store", store], ["email", email]] as const) {
+    await new Promise<void>((ready) => app.server.listen(0, "127.0.0.1", ready));
+    await sql`update apps set url = ${`http://127.0.0.1:${(app.server.address() as AddressInfo).port}/`} where id = ${id}`;
+  }
+});
+
+after(async () => {
+  for (const app of [store, email]) app.server.close();
+  await sql.end();
+  await pgServer.stop();
+  await pg.close();
+});
+
+async function addEvents(...bodies: string[]) {
+  for (const body of bodies) {
+    await sql`
+      with event as (
+        insert into events (sender, sender_event_id, type, headers, body)
+        values ('stripe', ${body}, 'test', '{}', ${body}) returning id
+      )
+      insert into deliveries (event_id, app_id) select event.id, apps.id from event cross join apps`;
+  }
+}
+const numbered = (count: number) => Array.from({ length: count }, (_, i) => `event ${i + 1}`);
+
+async function count(app: string, status: string) {
+  const [row] = await sql`select count(*)::int as count from deliveries where app_id = ${app} and status = ${status}`;
+  return row.count;
+}
+// Skips the wait between tests of a down app.
+const nextTestIsDue = () => sql`update apps set next_test_at = now()`;
+
+test("sends every event to both apps", async () => {
+  await addEvents(...numbered(12));
+  await runWorker();
+  assert.equal(await count("store", "delivered"), 12);
+  assert.equal(await count("email", "delivered"), 12);
+});
+
+test("a down app keeps its events, and the other app still gets everything", async () => {
+  store.answer = async () => 500;
+  await addEvents(...numbered(12));
+  await runWorker();
+  assert.equal(await count("store", "waiting"), 12);
+  assert.equal(await count("email", "delivered"), 12);
+});
+
+test("a slow app does not delay the other", async () => {
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  store.answer = async () => (await held, 200);
+  await addEvents(...numbered(12));
+  const working = runWorker();
+  while ((await count("email", "delivered")) < 12) await new Promise((next) => setTimeout(next, 20));
+  assert.equal(await count("store", "delivered"), 0);
+  release();
+  await working;
+  assert.equal(await count("store", "delivered"), 12);
+});
+
+test("while an app is down, each test uses a different event", async () => {
+  store.answer = async () => 500;
+  await addEvents(...numbered(12));
+  await runWorker(); // Sends the first batch of 5, then sees the app is down.
+  store.received.length = 0;
+  for (let i = 0; i < 12; i++) {
+    await nextTestIsDue();
+    await runWorker();
+  }
+  assert.equal(store.received.length, 12);
+  assert.equal(new Set(store.received).size, 12);
+});
+
+test("a broken event cannot block the rest when the app comes back", async () => {
+  store.answer = async () => 500;
+  await addEvents("broken", ...numbered(9));
+  await runWorker();
+
+  // The app is back, but it can never accept the broken event. Make that one next in line.
+  store.answer = async (body) => (body === "broken" ? 500 : 200);
+  await sql`update deliveries set last_tried_at = now() - case when event_id = 1 then interval '1 hour' else interval '1 minute' end`;
+  store.received.length = 0;
+  await nextTestIsDue();
+  await runWorker();
+  assert.deepEqual(store.received, ["broken"]);
+
+  await nextTestIsDue();
+  await runWorker();
+  assert.equal(await count("store", "delivered"), 9);
+  assert.equal(await count("store", "waiting"), 1);
+  const [app] = await sql`select down_since from apps where id = 'store'`;
+  assert.equal(app.down_since, null);
+});
+
+test("a broken event retries alone, does not make the app look down, and ends up needing Riya", async () => {
+  store.answer = async (body) => (body === "broken" ? 500 : 200);
+  await addEvents("broken", "fine");
+  await runWorker();
+  await sql`update deliveries set next_try_at = now(), created_at = now() - interval '25 hours' where status = 'waiting'`;
+  await runWorker();
+  const [app] = await sql`select down_since from apps where id = 'store'`;
+  assert.equal(app.down_since, null);
+  assert.equal(await count("store", "needs_riya"), 1);
+});
+
+test("one success releases everything in the same run", async () => {
+  store.answer = async () => 500;
+  await addEvents(...numbered(100));
+  await runWorker();
+  store.answer = async () => 200;
+  await nextTestIsDue();
+  await runWorker();
+  assert.equal(await count("store", "delivered"), 100);
+});
+
+test("many workers at once never send an event twice", async () => {
+  await addEvents(...numbered(30));
+  await Promise.all(Array.from({ length: 10 }, () => runWorker()));
+  assert.equal(store.received.length, 30);
+  assert.equal(new Set(store.received).size, 30);
+});
+
+test("work cut off by a crash is sent again with the same id", async () => {
+  await addEvents("one");
+  // What the database looks like if a worker dies halfway through a delivery.
+  await sql`update deliveries set tries = 1, last_tried_at = now() where app_id = 'store'`;
+  await sql`update apps set turn = gen_random_uuid(), turn_ends_at = now() + interval '30 seconds' where id = 'store'`;
+  await runWorker();
+  assert.equal(await count("store", "waiting"), 1); // Its turn has not run out yet.
+  await sql`update apps set turn_ends_at = now() - interval '1 second' where id = 'store'`;
+  await runWorker();
+  assert.equal(await count("store", "delivered"), 1);
+  assert.deepEqual(store.ids, ["event_1"]);
+});
+
+test("records what came back from each try", async () => {
+  store.answer = async () => 418;
+  await addEvents("one");
+  await runWorker();
+  const [attempt] = await sql`
+    select answer_status, answer, finished_at from attempts join deliveries on deliveries.id = delivery_id
+    where app_id = 'store'`;
+  assert.equal(attempt.answer_status, 418);
+  assert.equal(attempt.answer, "answer");
+  assert.ok(attempt.finished_at);
+});

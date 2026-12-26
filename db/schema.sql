@@ -15,3 +15,61 @@ create table if not exists events (
 -- Supabase can expose tables through its public API. This closes that door.
 -- Our server connects as the table owner, so it is not affected.
 alter table events enable row level security;
+
+-- The apps that receive events.
+create table if not exists apps (
+  id              text primary key,
+  name            text not null,
+  url             text not null,
+  secret          text not null default replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''),
+  practice_mode   text not null default 'ok' check (practice_mode in ('ok', 'down', 'slow')),
+  last_success_at timestamptz,
+  down_since      timestamptz,
+  next_test_at    timestamptz,
+  -- Only one worker sends to an app at a time. If it crashes, its turn runs out.
+  turn            uuid,
+  turn_ends_at    timestamptz
+);
+
+-- One row per event per app, so each app succeeds or fails on its own.
+create table if not exists deliveries (
+  id            bigint generated always as identity primary key,
+  event_id      bigint not null references events on delete cascade,
+  app_id        text not null references apps,
+  status        text not null default 'waiting' check (status in ('waiting', 'delivered', 'needs_riya')),
+  tries         int not null default 0,
+  created_at    timestamptz not null default now(),
+  last_tried_at timestamptz,
+  next_try_at   timestamptz not null default now(),
+  delivered_at  timestamptz,
+  unique (event_id, app_id)
+);
+create index if not exists deliveries_waiting on deliveries (app_id, next_try_at) where status = 'waiting';
+
+-- Every try and what came back. A try with no finished_at was cut off by a crash.
+create table if not exists attempts (
+  id            bigint generated always as identity primary key,
+  delivery_id   bigint not null references deliveries on delete cascade,
+  started_at    timestamptz not null default now(),
+  finished_at   timestamptz,
+  answer_status int,
+  answer        text
+);
+create index if not exists attempts_delivery on attempts (delivery_id);
+
+-- The password the alarm clock uses to wake the worker.
+create table if not exists alarm (
+  only_one boolean primary key default true check (only_one),
+  password text not null default replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')
+);
+insert into alarm default values on conflict do nothing;
+
+insert into apps (id, name, url) values
+  ('store', 'Store app', '/api/practice/store'),
+  ('email', 'Email app', '/api/practice/email')
+on conflict do nothing;
+
+alter table apps enable row level security;
+alter table deliveries enable row level security;
+alter table attempts enable row level security;
+alter table alarm enable row level security;

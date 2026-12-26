@@ -1,4 +1,5 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
+import { isSame } from "./signing.ts";
 
 // Each sender signs, names and numbers its events differently.
 // To support a new one, add an entry to `senders` below.
@@ -71,11 +72,4 @@ export function describe(sender: Sender, body: Buffer, headers: Headers) {
 
 function sign(data: Buffer, secret: string, encoding: "hex" | "base64") {
   return createHmac("sha256", secret).update(data).digest(encoding);
-}
-
-// Compares in constant time, so the response time gives nothing away.
-function isSame(a: string, b: string) {
-  const left = Buffer.from(a);
-  const right = Buffer.from(b);
-  return left.length === right.length && timingSafeEqual(left, right);
 }
