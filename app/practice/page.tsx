@@ -1,0 +1,28 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { sql } from "../../lib/db.ts";
+import { Practice, type PracticeApp } from "./practice.tsx";
+
+export const metadata: Metadata = { title: "Practice" };
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+export default async function PracticePage() {
+  const apps = await sql<PracticeApp>`
+    select apps.id, name, practice_mode as mode, down_since is not null as is_down,
+      count(*) filter (where status = 'delivered')::int as delivered,
+      count(*) filter (where status = 'waiting')::int as waiting
+    from apps left join deliveries on app_id = apps.id
+    group by apps.id order by name desc`.catch((error) => {
+    console.error("Could not read the practice apps:", error);
+    return null;
+  });
+
+  return (
+    <main className="practice">
+      <Link href="/" className="back">Back</Link>
+      <h1>Make an app fail, send events, then make it work again.</h1>
+      {apps ? <Practice apps={apps} /> : <p>We can’t reach the database right now. Refresh the page to try again.</p>}
+    </main>
+  );
+}

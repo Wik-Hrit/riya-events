@@ -2,6 +2,8 @@
   --paper: #f7f3ec;
   --ink: #23201b;
   --quiet: #6b6459;
+  --waiting: #8a5200; /* Amber: something is waiting, but we are handling it. Red is only for Riya. */
+  --focus: #2f6f8f;
 }
 
 body {
@@ -37,4 +39,140 @@ ul {
 li {
   padding: 0.75rem 0;
   border-top: 1px solid #ddd5c8;
+}
+
+/* Buttons and links */
+button,
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3rem;
+  padding: 0 1.25rem;
+  border: 1px solid var(--ink);
+  border-radius: 0.375rem;
+  background: var(--ink);
+  color: var(--paper);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+button:hover,
+.button:hover {
+  background: #403a31;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+:focus-visible,
+.modes input:focus-visible + span {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+ul + .button {
+  margin-top: 2rem;
+}
+
+/* Practice page */
+.practice {
+  padding-top: 0.75rem;
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--quiet);
+}
+
+.practice h1 {
+  font-size: clamp(1.75rem, 6vw, 2.5rem);
+}
+
+.apps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 1.25rem 2.5rem;
+  margin-top: 1.5rem;
+}
+
+.app {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.app legend,
+.send h2 {
+  margin: 0 0 0.625rem;
+  padding: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.modes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin-bottom: 0.5rem;
+  border: 1px solid var(--ink);
+  border-radius: 0.375rem;
+}
+
+.modes label {
+  position: relative;
+  cursor: pointer;
+}
+
+.modes input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.modes span {
+  display: grid;
+  place-items: center;
+  min-height: 3rem;
+  border-radius: 0.25rem;
+}
+
+.modes input:checked + span {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.state {
+  margin-top: 0.25rem;
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.trouble {
+  color: var(--waiting);
+}
+
+.send {
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid #ddd5c8;
+}
+
+.buttons {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.625rem;
+  margin-bottom: 0.625rem;
+}
+
+.buttons button {
+  padding: 0 0.5rem;
 }

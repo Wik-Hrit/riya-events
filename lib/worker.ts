@@ -163,7 +163,7 @@ async function markDown(app: App) {
 }
 
 // The practice apps live on this site, so their addresses are just paths.
-function siteUrl() {
+export function siteUrl() {
   const live = process.env.VERCEL_PROJECT_PRODUCTION_URL;
   return live ? `https://${live}` : `http://localhost:${process.env.PORT ?? 3000}`;
 }

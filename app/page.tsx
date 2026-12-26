@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { sql } from "../lib/db.ts";
 
 export const dynamic = "force-dynamic";
@@ -39,6 +40,7 @@ export default async function Home() {
           </li>
         ))}
       </ul>
+      <Link href="/practice" className="button">Try it with sample events</Link>
     </main>
   );
 }
