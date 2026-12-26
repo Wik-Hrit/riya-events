@@ -12,8 +12,7 @@ const pg = await PGlite.create();
 const pgServer = new PGLiteSocketServer({ db: pg, port: PORT, maxConnections: 10 });
 await pgServer.start();
 process.env.DATABASE_URL = `postgres://postgres:postgres@127.0.0.1:${PORT}/postgres?sslmode=disable`;
-process.env.DATABASE_CONNECTIONS = "1"; // The temporary database has only one session to share.
-const { sql } = await import("./db.ts");
+const { pool, sql } = await import("./db.ts");
 const { runWorker } = await import("./worker.ts");
 
 // A pretend app. `answer` decides the status for each event body.
@@ -32,7 +31,7 @@ let store = pretendApp();
 let email = pretendApp();
 
 before(async () => {
-  await sql.unsafe(await readFile("db/schema.sql", "utf8"));
+  await pool.query(await readFile("db/schema.sql", "utf8"));
 });
 
 beforeEach(async () => {
@@ -49,7 +48,7 @@ beforeEach(async () => {
 
 after(async () => {
   for (const app of [store, email]) app.server.close();
-  await sql.end();
+  await pool.end();
   await pgServer.stop();
   await pg.close();
 });

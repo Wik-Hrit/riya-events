@@ -7,7 +7,7 @@ export const maxDuration = 60;
 
 // The alarm clock calls this. We answer at once and do the sending afterwards.
 export async function POST(request: Request) {
-  const [alarm] = await sql<{ password: string }[]>`select password from alarm`;
+  const [alarm] = await sql<{ password: string }>`select password from alarm`;
   if (!alarm || !isSame(request.headers.get("authorization") ?? "", `Bearer ${alarm.password}`)) {
     return Response.json({ error: "Wrong password." }, { status: 401 });
   }

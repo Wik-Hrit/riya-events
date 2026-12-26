@@ -33,7 +33,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ sen
     const saved = await sql`
       with event as (
         insert into events (sender, sender_event_id, type, customer, headers, body)
-        values (${name}, ${event.eventId}, ${event.type}, ${event.customer}, ${sql.json(headers)}, ${body.toString("utf8")})
+        values (${name}, ${event.eventId}, ${event.type}, ${event.customer}, ${JSON.stringify(headers)}, ${body.toString("utf8")})
         on conflict (sender, sender_event_id) do nothing
         returning id
       ), copies as (

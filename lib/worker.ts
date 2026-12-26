@@ -25,7 +25,7 @@ type Delivery = {
 // Sends whatever is waiting. Each app runs on its own, so none can hold up another.
 export async function runWorker() {
   const stopAt = Date.now() + WORK_FOR_MS;
-  const apps = await sql<{ id: string }[]>`select id from apps`;
+  const apps = await sql<{ id: string }>`select id from apps`;
   const results = await Promise.allSettled(apps.map((app) => sendToApp(app.id, stopAt)));
   for (const result of results) {
     if (result.status === "rejected") console.error("The worker stopped early:", result.reason);
@@ -50,7 +50,7 @@ async function sendToApp(appId: string, stopAt: number) {
 
 // Returns false when there is nothing to send right now.
 async function sendBatch(appId: string, turn: string) {
-  const [app] = await sql<App[]>`
+  const [app] = await sql<App>`
     update apps set turn_ends_at = now() + interval '30 seconds'
     where id = ${appId} and turn = ${turn}
     returning id, url, secret, down_since is not null as is_down,
@@ -74,7 +74,7 @@ async function sendBatch(appId: string, turn: string) {
 // If the app looks down we send one test event: the one tried longest ago. That way
 // each test uses a different event, and a broken event can't block the rest.
 function startBatch(app: App) {
-  return sql<Delivery[]>`
+  return sql<Delivery>`
     with picked as (
       select id, last_tried_at from deliveries
       where app_id = ${app.id} and status = 'waiting' and (${app.is_down}::boolean or next_try_at <= now())
@@ -103,7 +103,7 @@ async function send(app: App, delivery: Delivery) {
   // keeps all its events waiting, however long it takes.
   await sql`
     with logged as (
-      update attempts set finished_at = now(), answer_status = ${status}, answer = ${answer}
+      update attempts set finished_at = now(), answer_status = ${status}::int, answer = ${answer}::text
       where id = ${delivery.attempt_id}
     )
     update deliveries set
@@ -112,7 +112,7 @@ async function send(app: App, delivery: Delivery) {
         when ${delivery.is_suspect}::boolean and created_at < now() - interval '1 day' then 'needs_riya'
         else 'waiting' end,
       delivered_at = case when ${accepted}::boolean then now() end,
-      next_try_at = now() + ${gap} * interval '1 second'
+      next_try_at = now() + ${gap}::int * interval '1 second'
     where id = ${delivery.id}`;
   return accepted;
 }

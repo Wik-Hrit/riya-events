@@ -9,8 +9,8 @@ export default async function Home() {
   let count: number;
   let apps: AppCount[];
   try {
-    [{ count }] = await sql<{ count: number }[]>`select count(*)::int as count from events`;
-    apps = await sql<AppCount[]>`
+    [{ count }] = await sql<{ count: number }>`select count(*)::int as count from events`;
+    apps = await sql<AppCount>`
       select apps.id, name, down_since is not null as is_down,
         count(*) filter (where status = 'delivered')::int as delivered,
         count(*) filter (where status = 'waiting')::int as waiting,

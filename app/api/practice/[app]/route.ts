@@ -5,7 +5,7 @@ import { isSame, signDelivery } from "../../../../lib/signing.ts";
 // A stand-in for one of Riya's apps. It checks our signature as a real app should.
 export async function POST(request: Request, { params }: { params: Promise<{ app: string }> }) {
   const { app: id } = await params;
-  const [app] = await sql<{ secret: string; practice_mode: string }[]>`
+  const [app] = await sql<{ secret: string; practice_mode: string }>`
     select secret, practice_mode from apps where id = ${id}`;
   if (!app) return Response.json({ error: "No such app." }, { status: 404 });
 
