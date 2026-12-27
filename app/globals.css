@@ -320,3 +320,30 @@ dd.waiting {
   color: var(--waiting);
   font-weight: 600;
 }
+
+/* The story of one outage */
+.timeline {
+  margin: 2rem 0 0;
+  padding: 0 0 0 1.25rem;
+  border-left: 2px solid var(--line);
+  list-style: none;
+}
+
+.timeline li {
+  padding: 0 0 1.5rem;
+  border: 0;
+}
+
+.timeline li:last-child {
+  padding-bottom: 0;
+}
+
+.timeline time {
+  color: var(--quiet);
+}
+
+li a {
+  justify-self: start;
+  padding: 0.25rem 0;
+  color: var(--ink);
+}

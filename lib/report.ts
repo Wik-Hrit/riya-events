@@ -68,7 +68,7 @@ export async function getReport(): Promise<Report> {
     ))
     order by started_at desc`;
 
-  return { recentEvents: events.recent, everEvents: events.ever, apps, stuck, outages, late: await getLate(headlineOutages(outages)) };
+  return { recentEvents: events.recent, everEvents: events.ever, apps, stuck, outages, late: await getLate(headlineOutages(outages).map((outage) => outage.id)) };
 }
 
 // The outages the page is about: the last 24 hours, or if that was quiet, the last 7 days.
@@ -78,7 +78,7 @@ export function headlineOutages(outages: Outage[]) {
 }
 
 // Every delivery that had to wait because of these outages. One hit by two outages appears once.
-function getLate(outages: Outage[]) {
+function getLate(outageIds: string[]) {
   return sql<LateDelivery>`
     select distinct on (deliveries.id) event_id, apps.name as app, type, customer, amount, currency, status, received_at, delivered_at
     from outages
@@ -86,7 +86,7 @@ function getLate(outages: Outage[]) {
       and created_at <= coalesce(ended_at, now()) and coalesce(delivered_at, now()) >= started_at
     join events on events.id = event_id
     join apps on apps.id = deliveries.app_id
-    where outages.id = any(${outages.map((outage) => outage.id)}::bigint[])
+    where outages.id = any(${outageIds}::bigint[])
     order by deliveries.id`;
 }
 
@@ -163,7 +163,7 @@ export function groupByCustomer(late: LateDelivery[], now = Date.now()): Affecte
       const payments = events.filter((event) => event.amount !== null);
       return {
         email,
-        what: payments.length > 0 ? describePayments(payments) : plural(events.length, "order update"),
+        what: payments.length > 0 ? describePayments(payments) : describeEvents(events),
         lateSeconds: Math.max(...deliveries.map((delivery) => secondsLate(delivery, now))),
         waiting: deliveries.some((delivery) => delivery.status !== "delivered"),
       };
@@ -181,6 +181,55 @@ function inTotal(payments: LateDelivery[]) {
   if (new Set(payments.map((payment) => payment.currency)).size > 1) return "";
   return `, ${money(String(sum(payments.map((payment) => Number(payment.amount)))), payments[0].currency)} in total`;
 }
+
+const PAYMENT_FAILED = "payment_intent.payment_failed";
+const EVENT_NAMES: Record<string, [one: string, many: string]> = {
+  "payment_intent.succeeded": ["payment", "payments"],
+  [PAYMENT_FAILED]: ["failed payment", "failed payments"],
+  "orders/updated": ["order update", "order updates"],
+  push: ["code push", "code pushes"],
+};
+
+// "6 payments, 5 order updates and 1 code push"
+export function describeEvents(events: { type: string }[]) {
+  const kinds = [...Map.groupBy(events, (event) => event.type)].sort(([, a], [, b]) => b.length - a.length);
+  return new Intl.ListFormat("en-GB").format(kinds.map(([type, { length }]) => plural(length, ...(EVENT_NAMES[type] ?? [`“${type}” event`]))));
+}
+
+// "Paid $49.00" or "Order update"
+export function eventTitle({ amount, currency, type }: { amount: string | null; currency: string | null; type: string }) {
+  if (amount !== null) return `Paid ${money(amount, currency)}`;
+  const [name] = EVENT_NAMES[type] ?? [type];
+  return name[0].toUpperCase() + name.slice(1);
+}
+
+// Everything that happened during one outage.
+export async function getOutage(id: string) {
+  const [outage] = await sql<Outage & { app_id: string; failed_tries: number; answer_status: number | null; answer: string | null }>`
+    select outages.id, app_id, apps.name as app, started_at, ended_at,
+      extract(epoch from coalesce(ended_at, now()) - started_at)::float as seconds, true as is_recent, tries.*
+    from outages
+    join apps on apps.id = app_id
+    cross join lateral (
+      select count(*)::int as failed_tries, (array_agg(answer_status order by attempts.id))[1] as answer_status, (array_agg(answer order by attempts.id))[1] as answer
+      from attempts join deliveries on deliveries.id = delivery_id
+      where deliveries.app_id = outages.app_id and finished_at is not null
+        and attempts.started_at between outages.started_at and coalesce(ended_at, now())
+        and (answer_status is null or answer_status not between 200 and 299)
+    ) tries
+    where outages.id = ${id}::bigint`;
+  if (!outage) return null;
+
+  const events = await getLate([id]);
+  const otherApps = await sql<{ name: string; on_time: number }>`
+    select apps.name, count(*) filter (where delivered_at < received_at + ${LATE_AFTER_SECONDS} * interval '1 second')::int as on_time
+    from deliveries join apps on apps.id = app_id join events on events.id = event_id
+    where event_id = any(${events.map((event) => event.event_id)}::bigint[]) and app_id <> ${outage.app_id}
+    group by apps.name order by apps.name`;
+  return { outage, events, otherApps };
+}
+
+const LATE_AFTER_SECONDS = 10;
 
 export type FoundEvent = LateDelivery & { was_down: boolean };
 
@@ -207,7 +256,6 @@ export function getCustomerEvents(email: string) {
     order by received_at desc, events.id desc, apps.name desc`;
 }
 
-const LATE_AFTER_SECONDS = 10;
 export function isLate(delivery: FoundEvent) {
   return delivery.was_down || secondsLate(delivery) >= LATE_AFTER_SECONDS;
 }
@@ -217,10 +265,15 @@ export function customerStory(email: string, deliveries: FoundEvent[]) {
   const events = [...Map.groupBy(deliveries, (delivery) => delivery.event_id).values()];
   const payments = events.map(([event]) => event).filter((event) => event.amount !== null);
 
+  const failed = deliveries.filter((delivery) => delivery.type === PAYMENT_FAILED);
+  const failures = new Set(failed.map((delivery) => delivery.event_id)).size;
+
   let title: string;
-  if (payments.length === 0) title = `${email} has not paid, as far as we know. We only have ${plural(events.length, "order update")}.`;
+  if (payments.length === 0 && failures > 0) title = `${email} tried to pay ${times(failures)}, and it failed. We have no successful payment.`;
+  else if (payments.length === 0) title = `${email} has not paid, as far as we know. We only have ${describeEvents(events.map(([event]) => event))}.`;
   else if (payments.length === 1) title = `${email} paid once, ${money(payments[0].amount!, payments[0].currency)}. The payment went through.`;
   else title = `${email} paid ${times(payments.length)}${inTotal(payments)}. ${payments.length === 2 ? "Both" : "All"} payments went through.`;
+  if (payments.length > 0 && failures > 0) title += ` ${plural(failures, "other try", "other tries")} failed.`;
 
   const byApp = Map.groupBy(deliveries, (delivery) => delivery.app);
   const undelivered = events.filter((event) => event.some((delivery) => delivery.status !== "delivered"));

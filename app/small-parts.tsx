@@ -16,14 +16,14 @@ export function Refresh({ everyMs }: { everyMs: number }) {
 }
 
 // The server doesn't know the reader's time zone, so it writes UTC and the browser corrects it.
-export function LocalTime({ iso }: { iso: string }) {
+export function LocalTime({ iso, seconds = false }: { iso: string; seconds?: boolean }) {
   const [text, setText] = useState(`${iso.slice(0, 16).replace("T", " ")} UTC`);
   useEffect(() => {
     const date = new Date(iso);
     const isToday = date.toDateString() === new Date().toDateString();
     const day: Intl.DateTimeFormatOptions = isToday ? {} : { weekday: "short", day: "numeric", month: "short" };
-    setText(date.toLocaleString("en-US", { ...day, hour: "numeric", minute: "2-digit" }));
-  }, [iso]);
+    setText(date.toLocaleString("en-US", { ...day, hour: "numeric", minute: "2-digit", second: seconds ? "2-digit" : undefined }));
+  }, [iso, seconds]);
   return <time dateTime={iso}>{text}</time>;
 }
 

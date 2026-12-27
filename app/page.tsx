@@ -67,8 +67,8 @@ function Stuck({ events }: { events: report.StuckEvent[] }) {
       <ul>
         {events.slice(0, CUSTOMERS_SHOWN).map((event) => (
           <li key={`${event.event_id} ${event.app}`}>
-            <strong>{event.customer ?? what(event)}</strong>
-            <span>{what(event)}. {event.app} refused it {report.plural(event.tries, "time")}. Its last answer: {answer(event)}</span>
+            <strong>{event.customer ?? report.eventTitle(event)}</strong>
+            <span>{report.eventTitle(event)}. {event.app} refused it {report.plural(event.tries, "time")}. Its last answer: {answer(event)}</span>
           </li>
         ))}
       </ul>
@@ -115,7 +115,7 @@ function Group({ title, events }: { title: string; events: report.FoundEvent[][]
   if (events.length === 0) return null;
   const row = (deliveries: report.FoundEvent[]) => (
     <li key={deliveries[0].event_id}>
-      <strong>{what(deliveries[0])}</strong>
+      <strong>{report.eventTitle(deliveries[0])}</strong>
       <span><LocalTime iso={deliveries[0].received_at.toISOString()} /></span>
       <dl>
         {deliveries.map((delivery) => (
@@ -171,7 +171,7 @@ function Affected({ customers, isRecent }: { customers: report.AffectedCustomer[
 function Outages({ outages }: { outages: report.Outage[] }) {
   const row = (outage: report.Outage) => (
     <li key={outage.id}>
-      <strong>{outage.app}</strong>
+      <Link href={`/outage/${outage.id}`}>{outage.app}: see what happened</Link>
       <span>
         <LocalTime iso={outage.started_at.toISOString()} />, {outage.ended_at ? `down for ${report.duration(outage.seconds)}` : `still down after ${report.duration(outage.seconds)}`}
       </span>
@@ -189,12 +189,6 @@ function Outages({ outages }: { outages: report.Outage[] }) {
       )}
     </section>
   );
-}
-
-const EVENT_NAMES: Record<string, string> = { "orders/updated": "Order updated", push: "Code pushed" };
-
-function what({ amount, currency, type }: { amount: string | null; currency: string | null; type: string }) {
-  return amount === null ? (EVENT_NAMES[type] ?? type) : `Paid ${report.money(amount, currency)}`;
 }
 
 function journey(delivery: report.FoundEvent) {

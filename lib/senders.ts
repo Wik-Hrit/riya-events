@@ -32,7 +32,8 @@ export const senders: Record<string, Sender> = {
     customer: (json) => {
       const object = json?.data?.object;
       return (
-        object?.receipt_email ?? object?.customer_details?.email ?? object?.billing_details?.email ?? object?.customer_email
+        object?.receipt_email ?? object?.customer_details?.email ?? object?.billing_details?.email ?? object?.customer_email ??
+        object?.last_payment_error?.payment_method?.billing_details?.email
       );
     },
     // Stripe sends several events per payment. We count only this one, so no payment counts twice.

@@ -3,7 +3,7 @@ import { after, beforeEach, test } from "node:test";
 import { startTestDb } from "./test-db.ts";
 
 const { sql, stop } = await startTestDb(5598);
-const { customerStory, duration, getCustomerEvents, getReport, groupByCustomer, headline, matchCustomers, money } = await import("./report.ts");
+const { customerStory, describeEvents, duration, getCustomerEvents, getOutage, getReport, groupByCustomer, headline, matchCustomers, money } = await import("./report.ts");
 after(stop);
 
 beforeEach(async () => {
@@ -173,4 +173,27 @@ test("durations and money read naturally", () => {
   assert.equal(money("4900", "usd"), "$49.00");
   assert.equal(money("4900", "jpy"), "¥4,900");
   assert.equal(money("4900", "nonsense"), "4900 nonsense");
+});
+
+test("one outage tells its whole story", async () => {
+  await outage(60, 40);
+  await pay("ana@example.com", 59, 40, { failed: true });
+  await pay("tom@example.com", 58, 40, { failed: true });
+  await pay("later@example.com", 10, 10);
+  await sql`insert into deliveries (event_id, app_id, status, created_at, delivered_at) select id, 'email', 'delivered', received_at, received_at from events`;
+  const story = await getOutage("1");
+  assert.equal(story!.outage.failed_tries, 2);
+  assert.equal(story!.outage.answer_status, 500);
+  assert.equal(describeEvents(story!.events), "2 payments");
+  assert.deepEqual(story!.otherApps, [{ name: "Email app", on_time: 2 }]);
+  assert.equal(await getOutage("999"), null);
+});
+
+test("a customer's failed payments are counted apart from the ones that went through", async () => {
+  await pay("ana@example.com", 10, 10);
+  await pay("ana@example.com", 5, 5);
+  await sql`update events set type = 'payment_intent.payment_failed', amount = null where id = 1`;
+  assert.equal((await story("ana@example.com")).title, "ana@example.com paid once, $49.00. The payment went through. 1 other try failed.");
+  await sql`delete from events where id = 2`;
+  assert.equal((await story("ana@example.com")).title, "ana@example.com tried to pay once, and it failed. We have no successful payment.");
 });
