@@ -35,6 +35,8 @@ Riya is already stressed, and she already has an angry customer. A loud page onl
 
 **What I changed from the AI's first version.** I searched "reyes", Ana's last name, on my phone and saw around 20 payments, almost all $12. I thought she kept trying and failing. In fact every payment had worked, and only some of the messages were late. It was confusing, and also unbelievable: why would anyone pay $12 twenty times? If it stressed us, it would stress Riya more. So I asked for two things: a clear answer at the top of the search, and customers and amounts that look real.
 
+**Why I changed the look later.** I asked the AI to act like a good designer. It pointed out that our cream background and old-style headline were a very common AI look, and suggested a light blue. I saw the plan and agreed, because Riya reads this page in the morning, so light blue fits very well.
+
 ## What I would build next
 
 **First, find messages missed before the tool existed.** Right now it only sees the messages that come to it, so it can't help with last night's 20 minutes, the exact problem this story started with. Stripe keeps its own list. The tool would compare that list with ours and show what's missing. Then it fixes that bad morning too, not only the next ones.
