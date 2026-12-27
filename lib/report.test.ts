@@ -3,7 +3,7 @@ import { after, beforeEach, test } from "node:test";
 import { startTestDb } from "./test-db.ts";
 
 const { sql, stop } = await startTestDb(5598);
-const { customerStory, describeEvents, duration, getCustomerEvents, getOutage, getReport, groupByCustomer, headline, matchCustomers, money } = await import("./report.ts");
+const { customerStory, describeEvents, duration, getCustomerEvents, getEvent, getOutage, getReport, groupByCustomer, headline, matchCustomers, money } = await import("./report.ts");
 after(stop);
 
 beforeEach(async () => {
@@ -187,4 +187,13 @@ test("one outage tells its whole story", async () => {
   assert.equal(describeEvents(story!.events), "2 payments");
   assert.deepEqual(story!.otherApps, [{ name: "Email app", on_time: 2 }]);
   assert.equal(await getOutage("999"), null);
+});
+
+test("one event shows what arrived and every try", async () => {
+  await pay("ana@example.com", 5, null, { failed: true });
+  const story = await getEvent("1");
+  assert.equal(story!.event.customer, "ana@example.com");
+  assert.equal(story!.deliveries[0].tries.length, 1);
+  assert.equal(story!.deliveries[0].tries[0].answer_status, 500);
+  assert.equal(await getEvent("999"), null);
 });

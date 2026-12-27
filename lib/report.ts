@@ -201,6 +201,24 @@ export function eventTitle({ amount, currency, type }: { amount: string | null; 
   return name[0].toUpperCase() + name.slice(1);
 }
 
+export type SavedEvent = { id: string; sender: string; sender_event_id: string; type: string; customer: string | null; amount: string | null; currency: string | null; headers: Record<string, string>; body: string; received_at: Date };
+export type Try = { id: string; started_at: string; seconds: number | null; answer_status: number | null; answer: string | null; by_hand: boolean };
+export type EventDelivery = { id: string; app: string; status: string; is_down: boolean; delivered_at: Date | null; tries: Try[] };
+
+// One event: what arrived, and every try at delivering it, newest first.
+export async function getEvent(id: string) {
+  const [event] = await sql<SavedEvent>`select * from events where id = ${id}::bigint`;
+  if (!event) return null;
+  const deliveries = await sql<EventDelivery>`
+    select deliveries.id, name as app, status, down_since is not null as is_down, delivered_at,
+      coalesce((select json_agg(history) from (
+        select attempts.id::text, started_at, extract(epoch from finished_at - started_at)::float as seconds, answer_status, answer, by_hand
+        from attempts where delivery_id = deliveries.id order by attempts.id desc limit 200
+      ) history), '[]') as tries
+    from deliveries join apps on apps.id = app_id where event_id = ${id}::bigint order by name desc`;
+  return { event, deliveries };
+}
+
 // Everything that happened during one outage.
 export async function getOutage(id: string) {
   const [outage] = await sql<Outage & { app_id: string; failed_tries: number; answer_status: number | null; answer: string | null }>`

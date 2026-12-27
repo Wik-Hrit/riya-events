@@ -1,29 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { sql } from "../../../lib/db.ts";
-import { duration, eventTitle, secondsLate, times } from "../../../lib/report.ts";
+import { duration, eventTitle, getEvent, secondsLate, type EventDelivery, type SavedEvent, type Try } from "../../../lib/report.ts";
 import { sendAgain } from "../../actions.ts";
 import { ActionButton, LocalTime, Refresh } from "../../small-parts.tsx";
 
 export const metadata: Metadata = { title: "Event" };
 const TRIES_SHOWN = 6;
 
-type Event = { id: string; sender: string; sender_event_id: string; type: string; customer: string | null; amount: string | null; currency: string | null; headers: Record<string, string>; body: string; received_at: Date };
-type Try = { id: string; started_at: string; seconds: number | null; answer_status: number | null; answer: string | null; by_hand: boolean };
-type Delivery = { id: string; app: string; status: string; is_down: boolean; delivered_at: Date | null; tries: Try[] };
-
 export default async function EventPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [event] = /^\d{1,15}$/.test(id) ? await sql<Event>`select * from events where id = ${id}` : [];
-  if (!event) notFound();
-  const deliveries = await sql<Delivery>`
-    select deliveries.id, name as app, status, down_since is not null as is_down, delivered_at,
-      coalesce((select json_agg(tries) from (
-        select id::text, started_at, extract(epoch from finished_at - started_at)::float as seconds, answer_status, answer, by_hand
-        from attempts where delivery_id = deliveries.id order by attempts.id desc limit 200
-      ) tries), '[]') as tries
-    from deliveries join apps on apps.id = app_id where event_id = ${id} order by name desc`;
+  const story = /^\d{1,15}$/.test(id) ? await getEvent(id) : null;
+  if (!story) notFound();
+  const { event, deliveries } = story;
 
   return (
     <main className="practice">
@@ -47,7 +36,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
   );
 }
 
-function AppDelivery({ event, delivery }: { event: Event; delivery: Delivery }) {
+function AppDelivery({ event, delivery }: { event: SavedEvent; delivery: EventDelivery }) {
   const { app, status, tries } = delivery;
   const accepted = tries.findLast((entry) => entry.answer_status !== null && entry.answer_status >= 200 && entry.answer_status < 300);
   return (
