@@ -3,6 +3,8 @@
   --ink: #23201b;
   --quiet: #6b6459;
   --waiting: #8a5200; /* Amber: something is waiting, but we are handling it. Red is only for Riya. */
+  --needs-riya: #a3271b;
+  --line: #ddd5c8;
   --focus: #2f6f8f;
 }
 
@@ -16,12 +18,12 @@ body {
 main {
   max-width: 40rem;
   margin: 0 auto;
-  padding: 18vh 1.5rem 4rem;
+  padding: clamp(2.5rem, 12vh, 7rem) 1.5rem 4rem;
 }
 
 h1 {
   margin: 0 0 1rem;
-  font: 400 clamp(2rem, 7vw, 3.25rem) / 1.12 Georgia, serif;
+  font: 400 clamp(1.875rem, 6vw, 2.75rem) / 1.15 Georgia, serif;
   text-wrap: balance;
 }
 
@@ -31,14 +33,14 @@ p {
 }
 
 ul {
-  margin: 2rem 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
 li {
   padding: 0.75rem 0;
-  border-top: 1px solid #ddd5c8;
+  border-top: 1px solid var(--line);
 }
 
 /* Buttons and links */
@@ -74,8 +76,19 @@ button:disabled {
   outline-offset: 2px;
 }
 
-ul + .button {
-  margin-top: 2rem;
+main > .button {
+  margin-top: 2.5rem;
+}
+
+button.secondary,
+.button.secondary {
+  background: transparent;
+  color: var(--ink);
+}
+
+button.secondary:hover,
+.button.secondary:hover {
+  background: #ece5d9;
 }
 
 /* Practice page */
@@ -109,7 +122,7 @@ ul + .button {
 }
 
 .app legend,
-.send h2 {
+h2 {
   margin: 0 0 0.625rem;
   padding: 0;
   font-size: 1.0625rem;
@@ -156,6 +169,7 @@ ul + .button {
   font-variant-numeric: tabular-nums;
 }
 
+.waiting,
 .trouble {
   color: var(--waiting);
 }
@@ -163,7 +177,7 @@ ul + .button {
 .send {
   margin-top: 1.5rem;
   padding-top: 1.25rem;
-  border-top: 1px solid #ddd5c8;
+  border-top: 1px solid var(--line);
 }
 
 .buttons {
@@ -175,4 +189,91 @@ ul + .button {
 
 .buttons button {
   padding: 0 0.5rem;
+}
+
+/* Morning report */
+h1.needs-riya {
+  color: var(--needs-riya);
+}
+
+.detail {
+  font-size: 1.1875rem;
+}
+
+.detail + p {
+  margin-top: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+section[id],
+main > section:not(.apps, .send) {
+  margin-top: 2.75rem;
+  scroll-margin-top: 1rem;
+}
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 1rem;
+  margin-bottom: 0.625rem;
+}
+
+.heading h2 {
+  margin: 0;
+}
+
+li {
+  display: grid;
+  overflow-wrap: anywhere;
+}
+
+li span {
+  color: var(--quiet);
+}
+
+li .waiting {
+  color: var(--waiting);
+  font-weight: 600;
+}
+
+.search {
+  display: flex;
+  gap: 0.625rem;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  min-height: 3rem;
+  box-sizing: border-box;
+  padding: 0 0.875rem;
+  border: 1px solid var(--ink);
+  border-radius: 0.375rem;
+  background: #fffdf9;
+  color: var(--ink);
+  font: inherit;
+}
+
+.search input::placeholder {
+  color: var(--quiet);
+}
+
+.found {
+  margin-top: 1rem;
+}
+
+.found p strong {
+  color: var(--ink);
+}
+
+summary {
+  display: flex;
+  align-items: center;
+  min-height: 3rem;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  text-decoration: underline;
+  cursor: pointer;
 }

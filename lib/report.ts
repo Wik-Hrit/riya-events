@@ -1,0 +1,243 @@
+import { sql } from "./db.ts";
+
+// Everything the morning report says is worked out here. The page only displays it.
+
+export type Outage = { id: string; app: string; started_at: Date; ended_at: Date | null; seconds: number; is_recent: boolean };
+export type LateDelivery = {
+  event_id: string;
+  app: string;
+  type: string;
+  customer: string | null;
+  amount: string | null;
+  currency: string | null;
+  status: string;
+  received_at: Date;
+  delivered_at: Date | null;
+};
+export type StuckEvent = { event_id: string; app: string; type: string; customer: string | null; amount: string | null; currency: string | null; tries: number; answer_status: number | null; answer: string | null };
+type AppState = { name: string; down_seconds: number | null; undelivered: number; oldest_seconds: number | null; answer_status: number | null; answer: string | null };
+export type Report = { recentEvents: number; everEvents: boolean; apps: AppState[]; stuck: StuckEvent[]; outages: Outage[]; late: LateDelivery[] };
+
+const DOWN_TOO_LONG_SECONDS = 10 * 60;
+// New events are normally delivered within a second or two. Older ones mean an app is behind.
+const BEHIND_AFTER_SECONDS = 30;
+
+export async function getReport(): Promise<Report> {
+  const [events] = await sql<{ recent: number; ever: boolean }>`
+    select count(*)::int as recent, exists (select 1 from events) as ever
+    from events where received_at > now() - interval '1 day'`;
+
+  const apps = await sql<AppState>`
+    select name, extract(epoch from now() - down_since)::float as down_seconds, waiting.*, last_try.*
+    from apps
+    cross join lateral (
+      select count(*)::int as undelivered, extract(epoch from now() - min(created_at))::float as oldest_seconds
+      from deliveries where app_id = apps.id and status = 'waiting'
+    ) waiting
+    left join lateral (
+      select answer_status, answer from attempts join deliveries on deliveries.id = delivery_id
+      where apps.down_since is not null and app_id = apps.id and finished_at is not null
+      order by attempts.id desc limit 1
+    ) last_try on true
+    order by name`;
+
+  const stuck = await sql<StuckEvent>`
+    select event_id, apps.name as app, type, customer, amount, currency, tries, last_try.*
+    from deliveries
+    join events on events.id = event_id
+    join apps on apps.id = app_id
+    left join lateral (
+      select answer_status, answer from attempts
+      where delivery_id = deliveries.id and finished_at is not null order by id desc limit 1
+    ) last_try on true
+    where status = 'needs_riya' order by received_at`;
+
+  // One broken event can briefly make an app look down. A finished outage only counts
+  // if several events failed, or if the one that failed went through afterwards.
+  const outages = await sql<Outage>`
+    select outages.id, apps.name as app, started_at, ended_at,
+      extract(epoch from coalesce(ended_at, now()) - started_at)::float as seconds,
+      coalesce(ended_at, now()) > now() - interval '1 day' as is_recent
+    from outages join apps on apps.id = app_id
+    where coalesce(ended_at, now()) > now() - interval '7 days' and (ended_at is null or exists (
+      select 1 from attempts join deliveries on deliveries.id = delivery_id
+      where deliveries.app_id = outages.app_id
+        and attempts.started_at between outages.started_at and outages.ended_at
+        and finished_at is not null and (answer_status is null or answer_status not between 200 and 299)
+      having count(distinct deliveries.id) > 1 or bool_or(delivered_at < outages.ended_at + interval '5 minutes')
+    ))
+    order by started_at desc`;
+
+  return { recentEvents: events.recent, everEvents: events.ever, apps, stuck, outages, late: await getLate(headlineOutages(outages)) };
+}
+
+// The outages the page is about: the last 24 hours, or if that was quiet, the last 7 days.
+export function headlineOutages(outages: Outage[]) {
+  const recent = outages.filter((outage) => outage.is_recent);
+  return recent.length > 0 ? recent : outages;
+}
+
+// Every delivery that had to wait because of these outages. One hit by two outages appears once.
+function getLate(outages: Outage[]) {
+  return sql<LateDelivery>`
+    select distinct on (deliveries.id) event_id, apps.name as app, type, customer, amount, currency, status, received_at, delivered_at
+    from outages
+    join deliveries on deliveries.app_id = outages.app_id
+      and created_at <= coalesce(ended_at, now()) and coalesce(delivered_at, now()) >= started_at
+    join events on events.id = event_id
+    join apps on apps.id = deliveries.app_id
+    where outages.id = any(${outages.map((outage) => outage.id)}::bigint[])
+    order by deliveries.id`;
+}
+
+export type Tone = "calm" | "waiting" | "needs-riya";
+
+// The one sentence at the top. The most urgent thing that is true wins.
+export function headline({ recentEvents, everEvents, apps, stuck, outages, late }: Report): { tone: Tone; title: string; detail: string } {
+  if (!everEvents) return { tone: "calm", title: "Nothing has arrived yet.", detail: "Send a few sample events to see how this works." };
+
+  const down = apps.filter((app) => app.down_seconds !== null);
+  const downTooLong = down.filter((app) => app.down_seconds! >= DOWN_TOO_LONG_SECONDS);
+  const safe = plural(sum(down.map((app) => app.undelivered)), "delivery", "deliveries");
+
+  if (downTooLong.length > 0) {
+    const longest = Math.max(...downTooLong.map((app) => app.down_seconds!));
+    return {
+      tone: "needs-riya",
+      title: `Your ${names(downTooLong)} ${have(downTooLong)} been down for ${duration(longest)}. Please take a look.`,
+      detail: `${safe} waiting safely. They will go out by themselves once it answers. ${customers(late)}`,
+    };
+  }
+  if (stuck.length > 0) {
+    const payments = stuck.every((event) => event.amount !== null);
+    const things = payments ? plural(stuck.length, "payment") : plural(stuck.length, "event");
+    const by = [...new Set(stuck.map((event) => event.app))].map((name) => ({ name }));
+    return {
+      tone: "needs-riya",
+      title: `${things} ${stuck.length === 1 ? "needs" : "need"} you. Your ${names(by)} ${by.length === 1 ? "keeps" : "keep"} refusing ${stuck.length === 1 ? "it" : "them"}.`,
+      detail: `${down.length > 0 ? `Your ${names(down)} ${down.length === 1 ? "is" : "are"} also down, and ${safe} waiting safely.` : "Everything else is still being delivered."} We keep trying these, so once your app is fixed they go through.`,
+    };
+  }
+  if (down.length > 0) {
+    return {
+      tone: "waiting",
+      title: `Your ${names(down)} ${down.length === 1 ? "is" : "are"} down. Nothing is lost.`,
+      detail: `${safe} waiting safely. We’ll send them as soon as it’s back. ${customers(late)}`,
+    };
+  }
+  const behind = apps.filter((app) => (app.oldest_seconds ?? 0) > BEHIND_AFTER_SECONDS);
+  if (behind.length > 0) {
+    return {
+      tone: "waiting",
+      title: `Your ${names(behind)} ${behind.length === 1 ? "is" : "are"} catching up.`,
+      detail: `${plural(sum(behind.map((app) => app.undelivered)), "delivery", "deliveries")} to go. You don’t need to do anything.`,
+    };
+  }
+
+  const recent = outages.filter((outage) => outage.is_recent);
+  if (recent.length > 0) {
+    const affected = [...new Set(recent.map((outage) => outage.app))].map((name) => ({ name }));
+    const total = duration(sum(recent.map((outage) => outage.seconds)));
+    const what =
+      affected.length > 1
+        ? `Your ${names(affected)} were down in the last 24 hours.`
+        : `Your ${names(affected)} was down ${recent.length === 1 ? `for ${total}` : `${times(recent.length)}, ${total} in total`}.`;
+    const events = new Set(late.map((delivery) => delivery.event_id)).size;
+    return { tone: "calm", title: `${what} Everything has now been delivered.`, detail: `${plural(events, "event")} arrived late. ${customers(late)}` };
+  }
+  return {
+    tone: "calm",
+    title: "Nothing needs you. Every event was delivered.",
+    detail: recentEvents === 0 ? "No events arrived in the last 24 hours." : `${plural(recentEvents, "event")} in the last 24 hours, none held up by an outage.`,
+  };
+}
+
+export type AffectedCustomer = { email: string; what: string; lateSeconds: number; waiting: boolean };
+
+// One line per customer, with anyone still waiting first, then the latest deliveries.
+export function groupByCustomer(late: LateDelivery[], now = Date.now()): AffectedCustomer[] {
+  const groups = Map.groupBy(late.filter((delivery) => delivery.customer), (delivery) => delivery.customer!);
+  return [...groups]
+    .map(([email, deliveries]) => {
+      const events = [...new Map(deliveries.map((delivery) => [delivery.event_id, delivery])).values()];
+      const payments = events.filter((event) => event.amount !== null);
+      return {
+        email,
+        what: payments.length > 0 ? describePayments(payments) : plural(events.length, "order update"),
+        lateSeconds: Math.max(...deliveries.map((delivery) => secondsLate(delivery, now))),
+        waiting: deliveries.some((delivery) => delivery.status !== "delivered"),
+      };
+    })
+    .sort((a, b) => Number(b.waiting) - Number(a.waiting) || b.lateSeconds - a.lateSeconds);
+}
+
+function describePayments(payments: LateDelivery[]) {
+  if (payments.length === 1) return `Paid ${money(payments[0].amount!, payments[0].currency)}`;
+  const currencies = new Set(payments.map((payment) => payment.currency));
+  if (currencies.size > 1) return plural(payments.length, "payment");
+  const total = sum(payments.map((payment) => Number(payment.amount)));
+  return `${plural(payments.length, "payment")}, ${money(String(total), payments[0].currency)} in total`;
+}
+
+export type FoundEvent = LateDelivery & { was_down: boolean };
+
+// Looks through every event ever saved, not only recent ones.
+export function findCustomer(search: string) {
+  return sql<FoundEvent>`
+    select event_id, apps.name as app, type, customer, amount, currency, status, received_at, delivered_at,
+      exists (select 1 from outages where outages.app_id = apps.id
+        and created_at <= coalesce(ended_at, now()) and coalesce(delivered_at, now()) >= started_at) as was_down
+    from (
+      select * from events where position(${search.trim().toLowerCase()} in customer) > 0
+      order by received_at desc limit 20
+    ) events
+    join deliveries on event_id = events.id
+    join apps on apps.id = app_id
+    order by received_at desc, apps.name desc`;
+}
+
+export function secondsLate({ received_at, delivered_at }: Pick<LateDelivery, "received_at" | "delivered_at">, now = Date.now()) {
+  return Math.max(0, ((delivered_at?.getTime() ?? now) - received_at.getTime()) / 1000);
+}
+
+export function duration(seconds: number) {
+  if (seconds < 59.5) return plural(Math.max(1, Math.round(seconds)), "second");
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return plural(minutes, "minute");
+  const [big, small, size] = minutes < 24 * 60 ? ["hour", "minute", 60] as const : ["day", "hour", 24] as const;
+  const units = size === 60 ? minutes : Math.round(minutes / 60);
+  const rest = units % size;
+  return plural(Math.floor(units / size), big) + (rest > 0 ? ` ${plural(rest, small)}` : "");
+}
+
+// Stripe counts in the smallest unit: 4900 is $49.00, but in yen it is ¥4,900.
+export function money(amount: string, currency: string | null) {
+  if (!currency) return amount;
+  try {
+    const format = new Intl.NumberFormat("en-US", { style: "currency", currency });
+    return format.format(Number(amount) / 10 ** format.resolvedOptions().maximumFractionDigits!);
+  } catch {
+    return `${amount} ${currency}`;
+  }
+}
+
+export function plural(count: number, one: string, many = `${one}s`) {
+  return `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
+}
+
+function customers(late: LateDelivery[]) {
+  const count = new Set(late.map((delivery) => delivery.customer).filter(Boolean)).size;
+  return count === 0 ? "No customers were affected." : `${plural(count, "customer")} affected.`;
+}
+function names(apps: { name: string }[]) {
+  return new Intl.ListFormat("en").format(apps.map((app) => app.name));
+}
+function have(apps: unknown[]) {
+  return apps.length === 1 ? "has" : "have";
+}
+function times(count: number) {
+  return count === 2 ? "twice" : `${count} times`;
+}
+function sum(numbers: number[]) {
+  return numbers.reduce((total, number) => total + number, 0);
+}

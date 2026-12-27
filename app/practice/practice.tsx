@@ -1,7 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useOptimistic, useState, useTransition } from "react";
+import { useOptimistic, useState, useTransition } from "react";
+import { Refresh } from "../small-parts.tsx";
 import { send, setMode } from "./actions.ts";
 
 export type PracticeApp = { id: string; name: string; mode: string; is_down: boolean; delivered: number; waiting: number };
@@ -11,21 +11,11 @@ const MODES = [
   { value: "down", label: "Fails", meaning: "Refuses every event." },
   { value: "slow", label: "Slow", meaning: "Takes 8 seconds to answer." },
 ];
-const REFRESH_MS = 1500;
 
 export function Practice({ apps }: { apps: PracticeApp[] }) {
-  const router = useRouter();
-
-  // Keeps the numbers current while someone is looking at the page.
-  useEffect(() => {
-    const timer = setInterval(() => {
-      if (!document.hidden) router.refresh();
-    }, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [router]);
-
   return (
     <>
+      <Refresh everyMs={1500} />
       <section className="apps" aria-label="Practice apps">
         {apps.map((app) => (
           <AppSwitch key={app.id} app={app} />

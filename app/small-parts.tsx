@@ -1,0 +1,45 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+
+// Keeps a page current while someone is looking at it.
+export function Refresh({ everyMs }: { everyMs: number }) {
+  const router = useRouter();
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (!document.hidden) router.refresh();
+    }, everyMs);
+    return () => clearInterval(timer);
+  }, [router, everyMs]);
+  return null;
+}
+
+// The server doesn't know the reader's time zone, so it writes UTC and the browser corrects it.
+export function LocalTime({ iso }: { iso: string }) {
+  const [text, setText] = useState(`${iso.slice(0, 16).replace("T", " ")} UTC`);
+  useEffect(() => {
+    const date = new Date(iso);
+    const isToday = date.toDateString() === new Date().toDateString();
+    const day: Intl.DateTimeFormatOptions = isToday ? {} : { weekday: "short", day: "numeric", month: "short" };
+    setText(date.toLocaleString("en-US", { ...day, hour: "numeric", minute: "2-digit" }));
+  }, [iso]);
+  return <time dateTime={iso}>{text}</time>;
+}
+
+export function CopyEmails({ emails }: { emails: string[] }) {
+  const [label, setLabel] = useState("Copy emails");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(emails.join(", "));
+      setLabel(emails.length === 1 ? "Copied 1 email" : `Copied ${emails.length} emails`);
+    } catch {
+      setLabel("Your browser blocked copying");
+    }
+  }
+  return (
+    <button className="secondary" onClick={copy}>
+      <span aria-live="polite">{label}</span>
+    </button>
+  );
+}

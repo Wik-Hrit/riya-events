@@ -20,9 +20,10 @@ export default async function PracticePage() {
 
   return (
     <main className="practice">
-      <Link href="/" className="back">Back</Link>
+      <Link href="/" className="back">Morning report</Link>
       <h1>Make an app fail, send events, then make it work again.</h1>
       {apps ? <Practice apps={apps} /> : <p>We can’t reach the database right now. Refresh the page to try again.</p>}
+      <Link href="/" className="button secondary">See your morning report</Link>
     </main>
   );
 }
