@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { describeEvents, duration, eventTitle, getOutage, plural, secondsLate, times, type LateDelivery } from "../../../lib/report.ts";
+import { describeEvents, duration, eventTitle, getOutage, plainReason, plural, secondsLate, times, type LateDelivery } from "../../../lib/report.ts";
 import { sendAgain } from "../../actions.ts";
 import { ActionButton, LocalTime, Refresh } from "../../small-parts.tsx";
 
@@ -27,7 +27,7 @@ export default async function OutagePage({ params }: { params: Promise<{ id: str
         <li>
           {time(outage.started_at)}
           <strong>{outage.app} stopped accepting events</strong>
-          {outage.failed_tries > 0 && <span>It answered: {outage.answer_status} {outage.answer?.slice(0, 160)}</span>}
+          {outage.failed_tries > 0 && <span>It {plainReason(outage.answer_status)}.</span>}
         </li>
         <li>
           <span>While it was down</span>

@@ -1,12 +1,12 @@
 import { sql } from "./db.ts";
-import { DOWN_TOO_LONG_SECONDS, plural } from "./report.ts";
+import { DOWN_TOO_LONG_SECONDS, plainReason, plural } from "./report.ts";
 import { siteUrl } from "./site.ts";
 
 // The practice page is public, so nobody can use it to flood Riya's phone.
 const MESSAGES_PER_HOUR = 6;
 
 export type Alert = { id: string; app: string; kind: "refused" | "down"; started_at: Date; resolved_at: Date | null; sent_at: Date | null; held_back: boolean; error: string | null };
-type Problem = { id: string; app: string; kind: "refused" | "down"; refused: number; answer_status: number | null; answer: string | null };
+type Problem = { id: string; app: string; kind: "refused" | "down"; refused: number; answer_status: number | null };
 
 // Sends one Discord message for each new problem that turns the report red.
 // The database allows one open alert per app and kind, so workers can't send it twice.
@@ -35,7 +35,7 @@ export async function checkAlerts() {
       (select count(*)::int from deliveries where app_id = apps.id and status = 'needs_riya') as refused
     from claimed join apps on apps.id = app_id
     left join lateral (
-      select answer_status, answer from attempts join deliveries on deliveries.id = delivery_id
+      select answer_status from attempts join deliveries on deliveries.id = delivery_id
       where app_id = apps.id and finished_at is not null and (kind = 'down' or status = 'needs_riya')
       order by attempts.id desc limit 1
     ) last_try on true`;
@@ -52,12 +52,12 @@ async function sendAlert(problem: Problem) {
   await sql`update alerts set sent_at = case when ${error}::text is null then now() end, error = ${error}::text where id = ${problem.id}`;
 }
 
-function describeProblem({ app, kind, refused, answer_status, answer }: Problem) {
+function describeProblem({ app, kind, refused, answer_status }: Problem) {
   const title =
     kind === "down"
       ? `Your ${app} has been down for ${DOWN_TOO_LONG_SECONDS / 60} minutes. Its events are safe and will go out when it’s back.`
       : `Your ${app} keeps refusing ${plural(refused, "event")}. Everything else is still being delivered.`;
-  return `**${title}**\nIts last answer: ${answer_status ?? ""} ${(answer ?? "none").slice(0, 200)}\n${siteUrl()}`;
+  return `**${title}**\nOn the last try, it ${plainReason(answer_status)}.\n${siteUrl()}`;
 }
 
 // Returns what went wrong, or null if Discord accepted the message.
@@ -68,13 +68,14 @@ async function postToDiscord(content: string) {
     const response = await fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      // An app's answer is shown in the message, so it must not be able to ping people.
       body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
       signal: AbortSignal.timeout(8000),
     });
-    return response.ok ? null : `Discord answered ${response.status}.`;
+    if (response.ok) return null;
+    console.error("Discord refused a message:", response.status);
+    return "Discord didn’t accept the message.";
   } catch {
-    return "Discord did not answer."; // Never store the error itself: it could contain the secret address.
+    return "Discord didn’t answer."; // Never store the error itself: it could contain the secret address.
   }
 }
 

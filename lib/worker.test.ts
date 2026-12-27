@@ -264,6 +264,7 @@ test("each problem sends one Discord message, however many workers and events th
   await runWorker();
   assert.equal(discord.received.length, 1);
   assert.match(JSON.parse(discord.received[0]).content, /Store app keeps refusing 2 events/);
+  assert.doesNotMatch(discord.received[0], /last answer|\b[45]\d\d\b/); // Plain words only.
 
   // Fixed, then broken again: that is a new problem.
   await sql`update deliveries set status = 'delivered'`;
@@ -293,7 +294,7 @@ test("a message Discord refuses is tried again, and the hourly limit holds", asy
   await runWorker();
   await refuse();
   await runWorker();
-  assert.equal((await sql`select error from alerts`)[0].error, "Discord answered 500.");
+  assert.equal((await sql`select error from alerts`)[0].error, "Discord didn’t accept the message.");
 
   discord.answer = async () => 204;
   await sql`update alerts set claimed_at = now() - interval '2 minutes'`;

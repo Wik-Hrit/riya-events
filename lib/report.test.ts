@@ -3,7 +3,7 @@ import { after, beforeEach, test } from "node:test";
 import { startTestDb } from "./test-db.ts";
 
 const { sql, stop } = await startTestDb(5598);
-const { customerStory, describeEvents, duration, getCustomerEvents, getEvent, getOutage, getReport, groupByCustomer, headline, matchCustomers, money } = await import("./report.ts");
+const { customerStory, describeEvents, duration, getCustomerEvents, getEvent, getOutage, getReport, groupByCustomer, headline, matchCustomers, money, plainReason } = await import("./report.ts");
 after(stop);
 
 beforeEach(async () => {
@@ -196,4 +196,27 @@ test("one event shows what arrived and every try", async () => {
   assert.equal(story!.deliveries[0].tries.length, 1);
   assert.equal(story!.deliveries[0].tries[0].answer_status, 500);
   assert.equal(await getEvent("999"), null);
+});
+
+test("during an outage the headline counts only customers waiting now, not everyone affected today", async () => {
+  await outage(300, 290);
+  for (const name of ["ana", "tom", "eva"]) await pay(`${name}@example.com`, 295, 290, { failed: true });
+  await sql`update apps set down_since = ${ago(2)} where id = 'store'`;
+  await outage(2, null);
+  await pay("ana@example.com", 1, null);
+  await pay("ana@example.com", 1, null);
+  await pay("leo@example.com", 1, null);
+  const data = await getReport();
+  assert.equal(headline(data).detail, "3 deliveries waiting safely. We’ll send them as soon as it’s back. 2 customers are waiting.");
+  assert.equal(groupByCustomer(data.late).length, 4); // The day's list still has everyone.
+
+  await sql`update apps set down_since = ${ago(11)} where id = 'store'`;
+  assert.match((await report()).detail, /2 customers are waiting\.$/);
+});
+
+test("an app's answer is explained in plain words, without codes", () => {
+  assert.equal(plainReason(null), "didn’t answer");
+  assert.equal(plainReason(503), "answered with an error");
+  assert.equal(plainReason(422), "said something in this event is wrong");
+  for (const status of [null, 301, 401, 404, 418, 429, 500]) assert.doesNotMatch(plainReason(status), /\d/);
 });

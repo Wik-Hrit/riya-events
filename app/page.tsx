@@ -43,9 +43,13 @@ export default async function MorningReport({ searchParams }: Props) {
   return (
     <main>
       <Refresh everyMs={tone === "calm" ? 15_000 : 3000} />
+      <p className="intro">
+        Catches Stripe, Shopify and GitHub events when your server is down, and delivers them when it’s back.{" "}
+        <Link href="/practice">Practice an outage</Link>
+      </p>
       <h1 className={tone}>{title}</h1>
       <p className="detail">{detail}</p>
-      {data.apps.map((app) => app.down_seconds !== null && <p key={app.name}>{app.name}’s last answer: {answer(app)}</p>)}
+      {data.apps.map((app) => app.down_seconds !== null && <p key={app.name}>On the last try, your {app.name} {report.plainReason(app.answer_status)}.</p>)}
 
       {alerts.filter((alert) => !alert.resolved_at).map((alert) => <p key={alert.id}><AlertLine alert={alert} /></p>)}
 
@@ -78,12 +82,12 @@ function Stuck({ events }: { events: report.StuckEvent[] }) {
         {events.slice(0, CUSTOMERS_SHOWN).map((event) => (
           <li key={`${event.event_id} ${event.app}`}>
             <Link href={`/event/${event.event_id}`}>{event.customer ?? report.eventTitle(event)}</Link>
-            <span>{report.eventTitle(event)}. {event.app} refused it {report.plural(event.tries, "time")}. Its last answer: {answer(event)}</span>
+            <span>{report.eventTitle(event)}. Refused {report.times(event.tries)}. Your {event.app} {report.plainReason(event.answer_status)}.</span>
           </li>
         ))}
       </ul>
       {events.length > CUSTOMERS_SHOWN && <p>And {events.length - CUSTOMERS_SHOWN} more.</p>}
-      <ActionButton label={events.length === 1 ? "Send again" : `Send all ${events.length} again`} action={sendAgain.bind(null, "refused", "")} hint="Fix your app first, then send again. Anything already delivered is skipped." />
+      <ActionButton label={events.length === 1 ? "Send again" : `Send all ${events.length} again`} action={sendAgain.bind(null, "refused", "")} hint="Open one to see your app’s full answer. Fix your app first, then send again. Anything already delivered is skipped." />
     </section>
   );
 }
@@ -222,9 +226,4 @@ function journey(delivery: report.FoundEvent) {
   if (delivery.status === "needs_riya") return "Keeps refusing it";
   if (delivery.status === "waiting") return "Waiting, still trying";
   return report.isLate(delivery) ? `${report.duration(report.secondsLate(delivery))} late` : "On time";
-}
-
-function answer({ answer_status, answer }: { answer_status: number | null; answer: string | null }) {
-  const text = (answer ?? "").slice(0, 160);
-  return answer_status === null ? text || "none yet." : `${answer_status} ${text}`;
 }

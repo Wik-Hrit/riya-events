@@ -14,8 +14,8 @@ export type LateDelivery = {
   received_at: Date;
   delivered_at: Date | null;
 };
-export type StuckEvent = { event_id: string; app: string; type: string; customer: string | null; amount: string | null; currency: string | null; tries: number; answer_status: number | null; answer: string | null };
-type AppState = { name: string; down_seconds: number | null; undelivered: number; oldest_seconds: number | null; answer_status: number | null; answer: string | null };
+export type StuckEvent = { event_id: string; app: string; type: string; customer: string | null; amount: string | null; currency: string | null; tries: number; answer_status: number | null };
+type AppState = { name: string; down_seconds: number | null; undelivered: number; oldest_seconds: number | null; answer_status: number | null };
 export type Report = { recentEvents: number; everEvents: boolean; apps: AppState[]; stuck: StuckEvent[]; outages: Outage[]; late: LateDelivery[] };
 
 export const DOWN_TOO_LONG_SECONDS = 10 * 60;
@@ -35,7 +35,7 @@ export async function getReport(): Promise<Report> {
       from deliveries where app_id = apps.id and status = 'waiting'
     ) waiting
     left join lateral (
-      select answer_status, answer from attempts join deliveries on deliveries.id = delivery_id
+      select answer_status from attempts join deliveries on deliveries.id = delivery_id
       where apps.down_since is not null and app_id = apps.id and finished_at is not null
       order by attempts.id desc limit 1
     ) last_try on true
@@ -47,7 +47,7 @@ export async function getReport(): Promise<Report> {
     join events on events.id = event_id
     join apps on apps.id = app_id
     left join lateral (
-      select answer_status, answer from attempts
+      select answer_status from attempts
       where delivery_id = deliveries.id and finished_at is not null order by id desc limit 1
     ) last_try on true
     where status = 'needs_riya' order by received_at`;
@@ -105,7 +105,7 @@ export function headline({ recentEvents, everEvents, apps, stuck, outages, late 
     return {
       tone: "needs-riya",
       title: `Your ${names(downTooLong)} ${have(downTooLong)} been down for ${duration(longest)}. Please take a look.`,
-      detail: `${safe} waiting safely. They will go out by themselves once it answers. ${customers(late)}`,
+      detail: `${safe} waiting safely. They will go out by themselves once it answers. ${customersWaiting(late, downTooLong)}`,
     };
   }
   if (stuck.length > 0) {
@@ -122,7 +122,7 @@ export function headline({ recentEvents, everEvents, apps, stuck, outages, late 
     return {
       tone: "waiting",
       title: `Your ${names(down)} ${down.length === 1 ? "is" : "are"} down. Nothing is lost.`,
-      detail: `${safe} waiting safely. We’ll send them as soon as it’s back. ${customers(late)}`,
+      detail: `${safe} waiting safely. We’ll send them as soon as it’s back. ${customersWaiting(late, down)}`,
     };
   }
   const behind = apps.filter((app) => (app.oldest_seconds ?? 0) > BEHIND_AFTER_SECONDS);
@@ -150,6 +150,17 @@ export function headline({ recentEvents, everEvents, apps, stuck, outages, late 
     title: "Nothing needs you. Every event was delivered.",
     detail: recentEvents === 0 ? "No events arrived in the last 24 hours." : `${plural(recentEvents, "event")} in the last 24 hours, none held up by an outage.`,
   };
+}
+
+// What an app's answer means in plain words, to follow its name: "Store app answered with an error".
+// The full answer is only shown on the event's own page.
+export function plainReason(status: number | null) {
+  if (status === null) return "didn’t answer";
+  if (status === 401 || status === 403) return "turned us away. Check that its secret matches ours";
+  if (status === 404 || status === 410) return "couldn’t be found at its address";
+  if (status === 429) return "asked us to slow down";
+  if (status >= 400 && status < 500) return "said something in this event is wrong";
+  return "answered with an error";
 }
 
 export type AffectedCustomer = { email: string; what: string; lateSeconds: number; waiting: boolean };
@@ -221,13 +232,13 @@ export async function getEvent(id: string) {
 
 // Everything that happened during one outage.
 export async function getOutage(id: string) {
-  const [outage] = await sql<Outage & { app_id: string; failed_tries: number; answer_status: number | null; answer: string | null }>`
+  const [outage] = await sql<Outage & { app_id: string; failed_tries: number; answer_status: number | null }>`
     select outages.id, app_id, apps.name as app, started_at, ended_at,
       extract(epoch from coalesce(ended_at, now()) - started_at)::float as seconds, true as is_recent, tries.*
     from outages
     join apps on apps.id = app_id
     cross join lateral (
-      select count(*)::int as failed_tries, (array_agg(answer_status order by attempts.id))[1] as answer_status, (array_agg(answer order by attempts.id))[1] as answer
+      select count(*)::int as failed_tries, (array_agg(answer_status order by attempts.id))[1] as answer_status
       from attempts join deliveries on deliveries.id = delivery_id
       where deliveries.app_id = outages.app_id and finished_at is not null
         and attempts.started_at between outages.started_at and coalesce(ended_at, now())
@@ -347,6 +358,12 @@ export function plural(count: number, one: string, many = `${one}s`) {
 function customers(late: LateDelivery[]) {
   const count = new Set(late.map((delivery) => delivery.customer).filter(Boolean)).size;
   return count === 0 ? "No customers were affected." : `${plural(count, "customer")} affected.`;
+}
+// Only customers held up right now, not everyone affected by earlier outages today.
+function customersWaiting(late: LateDelivery[], down: { name: string }[]) {
+  const waiting = late.filter(({ app, status }) => status === "waiting" && down.some(({ name }) => name === app));
+  const count = new Set(waiting.map((delivery) => delivery.customer).filter(Boolean)).size;
+  return count === 0 ? "No customers are waiting." : `${plural(count, "customer")} ${count === 1 ? "is" : "are"} waiting.`;
 }
 function names(apps: { name: string }[]) {
   return new Intl.ListFormat("en").format(apps.map((app) => app.name));
