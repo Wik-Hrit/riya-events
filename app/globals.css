@@ -387,3 +387,7 @@ pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+p a {
+  color: var(--ink);
+}
