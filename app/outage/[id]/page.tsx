@@ -27,7 +27,7 @@ export default async function OutagePage({ params }: { params: Promise<{ id: str
         <li>
           {time(outage.started_at)}
           <strong>{outage.app} stopped accepting events</strong>
-          {outage.failed_tries > 0 && <span>It {plainReason(outage.answer_status)}.</span>}
+          {outage.failed_tries > 0 && <span>It {plainReason(outage.answer_status, outage.answer)}</span>}
         </li>
         <li>
           <span>While it was down</span>

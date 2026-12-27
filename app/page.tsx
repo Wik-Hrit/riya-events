@@ -49,7 +49,7 @@ export default async function MorningReport({ searchParams }: Props) {
       </p>
       <h1 className={tone}>{title}</h1>
       <p className="detail">{detail}</p>
-      {data.apps.map((app) => app.down_seconds !== null && <p key={app.name}>On the last try, your {app.name} {report.plainReason(app.answer_status)}.</p>)}
+      {data.apps.map((app) => app.down_seconds !== null && <p key={app.name}>On the last try, your {app.name} {report.plainReason(app.answer_status, app.answer)}</p>)}
 
       {alerts.filter((alert) => !alert.resolved_at).map((alert) => <p key={alert.id}><AlertLine alert={alert} /></p>)}
 
@@ -82,7 +82,7 @@ function Stuck({ events }: { events: report.StuckEvent[] }) {
         {events.slice(0, CUSTOMERS_SHOWN).map((event) => (
           <li key={`${event.event_id} ${event.app}`}>
             <Link href={`/event/${event.event_id}`}>{event.customer ?? report.eventTitle(event)}</Link>
-            <span>{report.eventTitle(event)}. Refused {report.times(event.tries)}. Your {event.app} {report.plainReason(event.answer_status)}.</span>
+            <span>{report.eventTitle(event)}. Refused {report.times(event.tries)}. Your {event.app} {report.plainReason(event.answer_status, event.answer)}</span>
           </li>
         ))}
       </ul>

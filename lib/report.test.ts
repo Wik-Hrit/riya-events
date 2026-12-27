@@ -214,9 +214,18 @@ test("during an outage the headline counts only customers waiting now, not every
   assert.match((await report()).detail, /2 customers are waiting\.$/);
 });
 
-test("an app's answer is explained in plain words, without codes", () => {
-  assert.equal(plainReason(null), "didn’t answer");
-  assert.equal(plainReason(503), "answered with an error");
-  assert.equal(plainReason(422), "said something in this event is wrong");
-  for (const status of [null, 301, 401, 404, 418, 429, 500]) assert.doesNotMatch(plainReason(status), /\d/);
+test("a readable reason is shown in the app's own words, without the code or brackets", () => {
+  const words = "said: “Unknown coupon WINTER25. Order not created.”";
+  assert.equal(plainReason(422, '{"error":"Unknown coupon WINTER25. Order not created."}'), words);
+  assert.equal(plainReason(422, '{"error":{"message":"Unknown coupon WINTER25. Order not created."}}'), words);
+  assert.equal(plainReason(400, '{"error":"bad_request","message":"Unknown coupon WINTER25. Order not created."}'), words);
+  assert.equal(plainReason(503, "Practice app is switched off."), "said: “Practice app is switched off.”");
+});
+
+test("without a readable reason, a general sentence is used", () => {
+  assert.equal(plainReason(null, "fetch failed: connection refused"), "didn’t answer.");
+  for (const answer of [null, "", "null", '{"error":"E_COUPON"}', '{"code":17}', '{"error":"Unknown cou', "<html><body>Bad gateway</body></html>", "word ".repeat(60)]) {
+    assert.equal(plainReason(503, answer), "answered with an error.");
+    assert.equal(plainReason(422, answer), "said something in this event is wrong.");
+  }
 });

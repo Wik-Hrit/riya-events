@@ -14,8 +14,8 @@ export type LateDelivery = {
   received_at: Date;
   delivered_at: Date | null;
 };
-export type StuckEvent = { event_id: string; app: string; type: string; customer: string | null; amount: string | null; currency: string | null; tries: number; answer_status: number | null };
-type AppState = { name: string; down_seconds: number | null; undelivered: number; oldest_seconds: number | null; answer_status: number | null };
+export type StuckEvent = { event_id: string; app: string; type: string; customer: string | null; amount: string | null; currency: string | null; tries: number; answer_status: number | null; answer: string | null };
+type AppState = { name: string; down_seconds: number | null; undelivered: number; oldest_seconds: number | null; answer_status: number | null; answer: string | null };
 export type Report = { recentEvents: number; everEvents: boolean; apps: AppState[]; stuck: StuckEvent[]; outages: Outage[]; late: LateDelivery[] };
 
 export const DOWN_TOO_LONG_SECONDS = 10 * 60;
@@ -35,7 +35,7 @@ export async function getReport(): Promise<Report> {
       from deliveries where app_id = apps.id and status = 'waiting'
     ) waiting
     left join lateral (
-      select answer_status from attempts join deliveries on deliveries.id = delivery_id
+      select answer_status, answer from attempts join deliveries on deliveries.id = delivery_id
       where apps.down_since is not null and app_id = apps.id and finished_at is not null
       order by attempts.id desc limit 1
     ) last_try on true
@@ -47,7 +47,7 @@ export async function getReport(): Promise<Report> {
     join events on events.id = event_id
     join apps on apps.id = app_id
     left join lateral (
-      select answer_status from attempts
+      select answer_status, answer from attempts
       where delivery_id = deliveries.id and finished_at is not null order by id desc limit 1
     ) last_try on true
     where status = 'needs_riya' order by received_at`;
@@ -152,15 +152,35 @@ export function headline({ recentEvents, everEvents, apps, stuck, outages, late 
   };
 }
 
-// What an app's answer means in plain words, to follow its name: "Store app answered with an error".
-// The full answer is only shown on the event's own page.
-export function plainReason(status: number | null) {
-  if (status === null) return "didn’t answer";
-  if (status === 401 || status === 403) return "turned us away. Check that its secret matches ours";
-  if (status === 404 || status === 410) return "couldn’t be found at its address";
-  if (status === 429) return "asked us to slow down";
-  if (status >= 400 && status < 500) return "said something in this event is wrong";
-  return "answered with an error";
+// Why an app said no, to follow its name: `said: “Unknown coupon.”` or "answered with an error."
+// The app's own words are best. The full answer, with its code, is only on the event's own page.
+export function plainReason(status: number | null, answer: string | null) {
+  if (status === null) return "didn’t answer.";
+  const words = readableWords(answer ?? "");
+  if (words) return `said: “${words}”`;
+  if (status === 401 || status === 403) return "turned us away. Check that its secret matches ours.";
+  if (status === 404 || status === 410) return "couldn’t be found at its address.";
+  if (status === 429) return "asked us to slow down.";
+  if (status >= 400 && status < 500) return "said something in this event is wrong.";
+  return "answered with an error.";
+}
+
+const LONGEST_REASON = 140;
+
+// Finds a sentence a person can read, in plain text or in JSON such as {"error":"Unknown coupon."}.
+// Returns null for anything else: web pages, code, single words like "null", or very long text.
+function readableWords(answer: string) {
+  let found: unknown = answer;
+  try {
+    found = JSON.parse(answer);
+  } catch {} // Not JSON, so it may be plain text.
+  for (let depth = 0; depth < 3 && found && typeof found === "object"; depth++) {
+    const { error, message, detail, reason } = found as Record<string, unknown>;
+    found = (typeof error === "string" ? message ?? detail ?? reason : undefined) ?? error ?? message ?? detail ?? reason;
+  }
+  if (typeof found !== "string") return null;
+  const words = found.trim().replace(/\s+/g, " ");
+  return words.length <= LONGEST_REASON && words.includes(" ") && !/[<>{}[\]\\]|https?:/.test(words) ? words : null;
 }
 
 export type AffectedCustomer = { email: string; what: string; lateSeconds: number; waiting: boolean };
@@ -232,13 +252,13 @@ export async function getEvent(id: string) {
 
 // Everything that happened during one outage.
 export async function getOutage(id: string) {
-  const [outage] = await sql<Outage & { app_id: string; failed_tries: number; answer_status: number | null }>`
+  const [outage] = await sql<Outage & { app_id: string; failed_tries: number; answer_status: number | null; answer: string | null }>`
     select outages.id, app_id, apps.name as app, started_at, ended_at,
       extract(epoch from coalesce(ended_at, now()) - started_at)::float as seconds, true as is_recent, tries.*
     from outages
     join apps on apps.id = app_id
     cross join lateral (
-      select count(*)::int as failed_tries, (array_agg(answer_status order by attempts.id))[1] as answer_status
+      select count(*)::int as failed_tries, (array_agg(answer_status order by attempts.id))[1] as answer_status, (array_agg(answer order by attempts.id))[1] as answer
       from attempts join deliveries on deliveries.id = delivery_id
       where deliveries.app_id = outages.app_id and finished_at is not null
         and attempts.started_at between outages.started_at and coalesce(ended_at, now())

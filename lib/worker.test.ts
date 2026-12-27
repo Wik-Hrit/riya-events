@@ -260,11 +260,13 @@ test("each problem sends one Discord message, however many workers and events th
   assert.equal(discord.received.length, 0);
 
   await refuse();
+  await sql`update attempts set answer_status = 422, answer = '{"error":"Unknown coupon WINTER25."}'`;
   await Promise.all(Array.from({ length: 5 }, () => runWorker()));
   await runWorker();
   assert.equal(discord.received.length, 1);
   assert.match(JSON.parse(discord.received[0]).content, /Store app keeps refusing 2 events/);
-  assert.doesNotMatch(discord.received[0], /last answer|\b[45]\d\d\b/); // Plain words only.
+  assert.match(JSON.parse(discord.received[0]).content, /On the last try, it said: “Unknown coupon WINTER25.”/);
+  assert.doesNotMatch(JSON.parse(discord.received[0]).content, /422|[{}]/);
 
   // Fixed, then broken again: that is a new problem.
   await sql`update deliveries set status = 'delivered'`;
