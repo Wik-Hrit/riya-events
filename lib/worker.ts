@@ -5,8 +5,11 @@ import { signDelivery } from "./signing.ts";
 const BATCH_SIZE = 5;
 const TIMEOUT_MS = 10_000;
 const WORK_FOR_MS = 40_000;
-// How long an event waits after its 1st, 2nd, 3rd... failure. The last gap repeats.
+// How long an event waits after its 1st, 2nd, 3rd... failure. The last gap repeats for ever,
+// so we never give up on an event.
 const RETRY_GAPS_SECONDS = [5, 30, 120, 600, 1800, 3600];
+// If an app refuses one event this many times while accepting others, Riya needs to look.
+const REFUSALS_BEFORE_RIYA = 3;
 const SIGNATURE_HEADERS = /signature|hmac/;
 
 type App = { id: string; url: string; secret: string; is_down: boolean; is_resting: boolean };
@@ -17,9 +20,9 @@ type Delivery = {
   tries: number;
   headers: Record<string, string>;
   body: string;
-  // True if the app accepted something else after this event last failed.
+  // Above 0 if the app has accepted something else since this event first failed.
   // Then the event is the problem, not the app.
-  is_suspect: boolean;
+  refusals: number;
 };
 
 // Sends whatever is waiting. Each app runs on its own, so none can hold up another.
@@ -62,9 +65,10 @@ async function sendBatch(appId: string, turn: string) {
 
   const accepted = await Promise.all(batch.map((delivery) => send(app, delivery)));
 
+  // Known broken events failing again say nothing about the app, unless a whole batch fails.
   if (accepted.includes(true)) {
     await markWorking(app);
-  } else if (app.is_down || batch.some((delivery) => !delivery.is_suspect)) {
+  } else if (app.is_down || batch.some((delivery) => delivery.refusals === 0) || batch.length === BATCH_SIZE) {
     await markDown(app);
   }
   return true;
@@ -77,30 +81,27 @@ function startBatch(app: App) {
   return sql<Delivery>`
     with picked as (
       select id, last_tried_at from deliveries
-      where app_id = ${app.id} and status = 'waiting' and (${app.is_down}::boolean or next_try_at <= now())
+      where app_id = ${app.id} and status <> 'delivered' and (${app.is_down}::boolean or next_try_at <= now())
       order by case when ${app.is_down}::boolean then last_tried_at end nulls first, next_try_at, id
       limit ${app.is_down ? 1 : BATCH_SIZE}
     ), started as (
-      update deliveries set tries = tries + 1, last_tried_at = now()
-      from picked where deliveries.id = picked.id
-      returning deliveries.id, event_id, app_id, tries, picked.last_tried_at as tried_before_at
+      update deliveries set tries = tries + 1, last_tried_at = now(),
+        refusals = refusals + case when refusals > 0 or apps.last_success_at > picked.last_tried_at then 1 else 0 end
+      from picked, apps where deliveries.id = picked.id and apps.id = app_id
+      returning deliveries.id, event_id, tries, refusals
     ), logged as (
       insert into attempts (delivery_id) select id from started returning id, delivery_id
     )
-    select started.id, event_id, logged.id as attempt_id, tries, headers, body,
-      coalesce(apps.last_success_at > tried_before_at, false) as is_suspect
+    select started.id, event_id, logged.id as attempt_id, tries, refusals, headers, body
     from started
     join logged on logged.delivery_id = started.id
-    join events on events.id = started.event_id
-    join apps on apps.id = started.app_id`;
+    join events on events.id = started.event_id`;
 }
 
 async function send(app: App, delivery: Delivery) {
   const { accepted, status, answer } = await post(app, delivery);
   const gap = RETRY_GAPS_SECONDS[Math.min(delivery.tries, RETRY_GAPS_SECONDS.length) - 1];
 
-  // We only give up on an event if the app is accepting others. An app that is down
-  // keeps all its events waiting, however long it takes.
   await sql`
     with logged as (
       update attempts set finished_at = now(), answer_status = ${status}::int, answer = ${answer}::text
@@ -109,8 +110,8 @@ async function send(app: App, delivery: Delivery) {
     update deliveries set
       status = case
         when ${accepted}::boolean then 'delivered'
-        when ${delivery.is_suspect}::boolean and created_at < now() - interval '1 day' then 'needs_riya'
-        else 'waiting' end,
+        when ${delivery.refusals >= REFUSALS_BEFORE_RIYA}::boolean then 'needs_riya'
+        else status end,
       delivered_at = case when ${accepted}::boolean then now() end,
       next_try_at = now() + ${gap}::int * interval '1 second'
     where id = ${delivery.id}`;
@@ -147,15 +148,23 @@ async function markWorking(app: App) {
   await sql`
     with working as (
       update apps set last_success_at = now(), down_since = null, next_test_at = null where id = ${app.id}
+    ), outage_over as (
+      update outages set ended_at = now() where app_id = ${app.id} and ended_at is null
     )
     update deliveries set next_try_at = now()
-    where ${app.is_down}::boolean and app_id = ${app.id} and status = 'waiting'`;
+    where ${app.is_down}::boolean and app_id = ${app.id} and status <> 'delivered'`;
 }
 
 // Test again in about 5 seconds, or 30 once it has been down for an hour.
 // 4 seconds, not 5, so the 5-second alarm never arrives just too early.
 async function markDown(app: App) {
+  // The outage began when we sent the batch that failed, not when the answers came back.
   await sql`
+    with outage as (
+      insert into outages (app_id, started_at)
+      select ${app.id}, max(last_tried_at) from deliveries where app_id = ${app.id}
+      on conflict (app_id) where ended_at is null do nothing
+    )
     update apps set
       down_since = coalesce(down_since, now()),
       next_test_at = now() + case when down_since < now() - interval '1 hour' then interval '29 seconds' else interval '4 seconds' end

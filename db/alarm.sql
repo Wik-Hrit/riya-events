@@ -10,7 +10,7 @@ select cron.schedule('wake-worker', '5 seconds', $$
   )
   where exists (
     select 1 from deliveries d join apps a on a.id = d.app_id
-    where d.status = 'waiting' and (d.next_try_at <= now() or a.down_since is not null)
+    where d.status <> 'delivered' and (d.next_try_at <= now() or a.down_since is not null)
   )
 $$);
 

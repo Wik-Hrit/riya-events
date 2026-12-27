@@ -9,6 +9,7 @@ type Sender = {
   eventId: (json: any, headers: Headers) => string | null | undefined;
   type: (json: any, headers: Headers) => string | null | undefined;
   customer: (json: any) => string | null | undefined;
+  payment?: (json: any) => { amount?: number; currency?: string } | null;
 };
 
 const STRIPE_MAX_AGE_SECONDS = 5 * 60;
@@ -34,6 +35,8 @@ export const senders: Record<string, Sender> = {
         object?.receipt_email ?? object?.customer_details?.email ?? object?.billing_details?.email ?? object?.customer_email
       );
     },
+    // Stripe sends several events per payment. We count only this one, so no payment counts twice.
+    payment: (json) => (json?.type === "payment_intent.succeeded" ? json.data?.object : null),
   },
 
   shopify: {
@@ -63,10 +66,14 @@ export function describe(sender: Sender, body: Buffer, headers: Headers) {
     json = JSON.parse(body.toString("utf8"));
   } catch {}
 
+  const payment = sender.payment?.(json);
+
   return {
     eventId: String(sender.eventId(json, headers) || createHash("sha256").update(body).digest("hex")),
     type: String(sender.type(json, headers) || "unknown"),
     customer: sender.customer(json)?.toString().toLowerCase() ?? null,
+    amount: Number.isSafeInteger(payment?.amount) ? payment!.amount! : null,
+    currency: payment?.currency?.toString().toLowerCase() ?? null,
   };
 }
 

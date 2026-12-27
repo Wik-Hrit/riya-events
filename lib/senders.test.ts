@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { describe, senders } from "./senders.ts";
 
 const SECRET = "test-secret";
-const body = Buffer.from('{"id":"evt_1","type":"payment_intent.succeeded","data":{"object":{"receipt_email":"Ana@Example.com"}}}');
+const body = Buffer.from('{"id":"evt_1","type":"payment_intent.succeeded","data":{"object":{"amount":4900,"currency":"usd","receipt_email":"Ana@Example.com"}}}');
 const now = () => Math.floor(Date.now() / 1000);
 
 function hmac(data: string | Buffer, encoding: "hex" | "base64" = "hex", secret = SECRET) {
@@ -41,11 +41,13 @@ test("Shopify and GitHub: accept genuine events and refuse changed ones", () => 
   assert.equal(senders.github.isGenuine(Buffer.from("{}"), github, SECRET), false);
 });
 
-test("reads the event id, type and customer", () => {
+test("reads the event id, type, customer and amount", () => {
   assert.deepEqual(describe(senders.stripe, body, new Headers()), {
     eventId: "evt_1",
     type: "payment_intent.succeeded",
     customer: "ana@example.com",
+    amount: 4900,
+    currency: "usd",
   });
 });
 

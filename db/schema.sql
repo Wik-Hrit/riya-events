@@ -44,7 +44,6 @@ create table if not exists deliveries (
   delivered_at  timestamptz,
   unique (event_id, app_id)
 );
-create index if not exists deliveries_waiting on deliveries (app_id, next_try_at) where status = 'waiting';
 
 -- Every try and what came back. A try with no finished_at was cut off by a crash.
 create table if not exists attempts (
@@ -73,3 +72,25 @@ alter table apps enable row level security;
 alter table deliveries enable row level security;
 alter table attempts enable row level security;
 alter table alarm enable row level security;
+
+-- When each app stopped answering and when it came back.
+create table if not exists outages (
+  id         bigint generated always as identity primary key,
+  app_id     text not null references apps,
+  started_at timestamptz not null,
+  ended_at   timestamptz
+);
+create unique index if not exists outages_one_open on outages (app_id) where ended_at is null;
+alter table outages enable row level security;
+
+-- What a payment was worth, in the currency's smallest unit (4900 is $49.00).
+alter table events add column if not exists amount bigint;
+alter table events add column if not exists currency text;
+
+create index if not exists events_received on events (received_at);
+create index if not exists deliveries_app_created on deliveries (app_id, created_at);
+create index if not exists deliveries_undelivered on deliveries (app_id, next_try_at) where status <> 'delivered';
+drop index if exists deliveries_waiting;
+
+-- Counts an event's tries once we know the app is accepting others, so the event itself is the problem.
+alter table deliveries add column if not exists refusals int not null default 0;
