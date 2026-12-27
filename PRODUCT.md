@@ -20,7 +20,7 @@ It puts all three together on one page, in one sentence. It shows her the custom
 
 ## What I added, and why
 
-I added the **morning report**, with a customer search. It was my idea from day one.
+I added the **morning report**, with a customer search. A chat in the Claude app gave me three ideas: a morning report, a customer search and a night warning. I picked the report on day one, for my own reason.
 
 I assumed many people order at night, when they're relaxed. But Riya and the other two engineers are at home then, and nobody is watching the server. They only notice the problem in the daytime. So when she reaches her desk, the first thing she sees should be what happened.
 
