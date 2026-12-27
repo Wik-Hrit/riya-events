@@ -14,10 +14,12 @@ export default async function MorningReport({ searchParams }: Props) {
   const { customer } = await searchParams;
   const search = String(customer ?? "").trim();
   let data: report.Report;
+  let matches: string[] = [];
   let found: report.FoundEvent[] = [];
   try {
     data = await report.getReport();
-    if (search.length >= SHORTEST_SEARCH) found = await report.findCustomer(search);
+    if (search.length >= SHORTEST_SEARCH) matches = await report.matchCustomers(search);
+    if (matches.length === 1) found = await report.getCustomerEvents(matches[0]);
   } catch (error) {
     console.error("Could not read the report:", error);
     return (
@@ -47,7 +49,7 @@ export default async function MorningReport({ searchParams }: Props) {
             <input type="search" name="customer" defaultValue={search} required minLength={SHORTEST_SEARCH} inputMode="email" autoCapitalize="none" placeholder="Email or part of it" aria-label="Customer’s email, or part of it" />
             <button>Look up</button>
           </form>
-          {search.length >= SHORTEST_SEARCH && <Found search={search} events={found} />}
+          {search.length >= SHORTEST_SEARCH && <Found search={search} matches={matches} events={found} />}
         </section>
       )}
       {customers.length > 0 && <Affected customers={customers} isRecent={data.outages.some((outage) => outage.is_recent)} />}
@@ -65,7 +67,7 @@ function Stuck({ events }: { events: report.StuckEvent[] }) {
       <ul>
         {events.slice(0, CUSTOMERS_SHOWN).map((event) => (
           <li key={`${event.event_id} ${event.app}`}>
-            <strong>{event.customer ?? event.type}</strong>
+            <strong>{event.customer ?? what(event)}</strong>
             <span>{what(event)}. {event.app} refused it {report.plural(event.tries, "time")}. Its last answer: {answer(event)}</span>
           </li>
         ))}
@@ -75,30 +77,66 @@ function Stuck({ events }: { events: report.StuckEvent[] }) {
   );
 }
 
-function Found({ search, events }: { search: string; events: report.FoundEvent[] }) {
-  if (events.length === 0) {
+function Found({ search, matches, events }: { search: string; matches: string[]; events: report.FoundEvent[] }) {
+  if (matches.length === 0) {
     return (
       <div className="found" role="status">
-        <p><strong>We never received a payment or order from “{search}”.</strong></p>
+        <p className="answer">We never received a payment or order from “{search}”.</p>
         <p>Check Stripe next. They may have paid with a different email.</p>
       </div>
     );
   }
-  const groups = [...Map.groupBy(events, (event) => event.event_id).values()];
-  const allDelivered = events.every((event) => event.status === "delivered");
+  if (matches.length > 1) {
+    return (
+      <div className="found" role="status">
+        <p className="answer">{matches.length} customers match “{search}”. Which one wrote in?</p>
+        <ul>
+          {matches.map((email) => (
+            <li key={email}><Link href={`/?customer=${encodeURIComponent(email)}#customer`}>{email}</Link></li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+  const story = report.customerStory(matches[0], events);
   return (
     <div className="found" role="status">
-      <ul>
-        {groups.map((deliveries) => (
-          <li key={deliveries[0].event_id}>
-            <strong>{deliveries[0].customer}</strong>
-            <span>{what(deliveries[0])}, <LocalTime iso={deliveries[0].received_at.toISOString()} /></span>
-            {deliveries.map((delivery) => <span key={delivery.app}>{journey(delivery)}</span>)}
-          </li>
+      <p className="answer">{story.title}</p>
+      {story.apps.map((sentence) => <p key={sentence}>{sentence}</p>)}
+      <Group title="Not delivered yet" events={story.undelivered} />
+      <Group title="Arrived late" events={story.late} />
+      <Group title="Arrived on time" events={story.onTime} />
+      {story.undelivered.length === 0 && <p className="hint">If the order still isn’t there, the problem is inside your app: it accepted everything above.</p>}
+    </div>
+  );
+}
+
+function Group({ title, events }: { title: string; events: report.FoundEvent[][] }) {
+  if (events.length === 0) return null;
+  const row = (deliveries: report.FoundEvent[]) => (
+    <li key={deliveries[0].event_id}>
+      <strong>{what(deliveries[0])}</strong>
+      <span><LocalTime iso={deliveries[0].received_at.toISOString()} /></span>
+      <dl>
+        {deliveries.map((delivery) => (
+          <div key={delivery.app}>
+            <dt>{delivery.app}</dt>
+            <dd className={delivery.status !== "delivered" || report.isLate(delivery) ? "waiting" : ""}>{journey(delivery)}</dd>
+          </div>
         ))}
-      </ul>
-      {!events.some((event) => event.amount !== null) && <p>We have no payment from this email, only the events above.</p>}
-      {allDelivered && <p>If the order still isn’t there, the problem is inside your app: it accepted everything above.</p>}
+      </dl>
+    </li>
+  );
+  return (
+    <div className="group">
+      <h3>{title} ({events.length})</h3>
+      <ul>{events.slice(0, CUSTOMERS_SHOWN).map(row)}</ul>
+      {events.length > CUSTOMERS_SHOWN && (
+        <details>
+          <summary>Show {events.length - CUSTOMERS_SHOWN} more</summary>
+          <ul>{events.slice(CUSTOMERS_SHOWN).map(row)}</ul>
+        </details>
+      )}
     </div>
   );
 }
@@ -153,16 +191,16 @@ function Outages({ outages }: { outages: report.Outage[] }) {
   );
 }
 
+const EVENT_NAMES: Record<string, string> = { "orders/updated": "Order updated", push: "Code pushed" };
+
 function what({ amount, currency, type }: { amount: string | null; currency: string | null; type: string }) {
-  return amount === null ? type : `Paid ${report.money(amount, currency)}`;
+  return amount === null ? (EVENT_NAMES[type] ?? type) : `Paid ${report.money(amount, currency)}`;
 }
 
 function journey(delivery: report.FoundEvent) {
-  const late = report.secondsLate(delivery);
-  if (delivery.status === "needs_riya") return `${delivery.app} keeps refusing it.`;
-  if (delivery.status === "waiting") return `${delivery.app} hasn’t got it yet. It’s safe, and we keep trying.`;
-  if (delivery.was_down) return `${delivery.app} was down, so it got this ${report.duration(late)} late.`;
-  return late < 10 ? `${delivery.app} got it straight away.` : `${delivery.app} got it after ${report.duration(late)}.`;
+  if (delivery.status === "needs_riya") return "Keeps refusing it";
+  if (delivery.status === "waiting") return "Waiting, still trying";
+  return report.isLate(delivery) ? `${report.duration(report.secondsLate(delivery))} late` : "On time";
 }
 
 function answer({ answer_status, answer }: { answer_status: number | null; answer: string | null }) {

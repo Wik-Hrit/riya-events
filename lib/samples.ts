@@ -1,56 +1,82 @@
-import { createHmac, randomUUID } from "node:crypto";
+import { createHmac, randomInt, randomUUID } from "node:crypto";
 
-// Made-up events, signed the way the real senders sign them.
-const CUSTOMERS = ["Ana Reyes", "Tom Okafor", "Mei Lin", "Jonas Berg", "Priya Nair", "Sam Whitlock", "Leila Haddad", "Omar Diaz", "Ruth Adeyemi", "Kaito Mori", "Elif Kaya", "Noah Fischer"];
-const PRODUCTS = ["Linen apron", "Walnut spoon set", "Stoneware mug", "Beeswax candle", "Wool throw"];
-
-function hmac(data: string, secret: string | undefined, encoding: "hex" | "base64") {
-  return createHmac("sha256", secret ?? "").update(data).digest(encoding);
-}
+// Made-up shoppers and orders, signed the way the real senders sign them.
+const FIRST_NAMES = ["Ana", "Tom", "Mei", "Jonas", "Priya", "Sam", "Leila", "Omar", "Ruth", "Kaito", "Elif", "Noah", "Ingrid", "Mateo", "Zanele", "Hugo", "Farah", "Callum", "Yuki", "Bianca", "Dev", "Astrid", "Kofi", "Marta", "Ravi", "Nina", "Tariq", "Chloe", "Pavel", "Aisha", "Luca", "Wren"];
+const LAST_NAMES = ["Reyes", "Okafor", "Lin", "Berg", "Nair", "Whitlock", "Haddad", "Diaz", "Adeyemi", "Mori", "Kaya", "Fischer", "Solberg", "Vargas", "Dlamini", "Laurent", "Rahimi", "Murray", "Tanaka", "Rossi", "Kapoor", "Nilsson", "Mensah", "Kowalska", "Iyer", "Petrov", "Aziz", "Bennett", "Novak", "Siddiqui", "Ferrari", "Hale"];
+const PRODUCTS = [
+  { title: "Linen apron", price: 3800 },
+  { title: "Walnut spoon set", price: 2450 },
+  { title: "Stoneware mug", price: 1800 },
+  { title: "Beeswax candle", price: 1295 },
+  { title: "Wool throw", price: 8900 },
+  { title: "Cast iron pan", price: 6475 },
+  { title: "Olive wood board", price: 4250 },
+  { title: "Cotton napkins", price: 2199 },
+  { title: "Glass carafe", price: 3150 },
+];
+const COMMITS = ["Fix the basket total", "Speed up the product page", "Update delivery prices", "Show stock on mobile"];
 
 type Sample = { sender: string; body: string; headers: Record<string, string> };
+type Purchase = { email: string; items: { title: string; price: number; quantity: number }[]; total: number };
 
-// In every 10 events: 6 Stripe payments, 3 Shopify orders and 1 GitHub push.
-export function makeSample(index: number): Sample {
-  const id = `sample_${randomUUID()}`;
-  const name = CUSTOMERS[index % CUSTOMERS.length];
-  const email = `${name.toLowerCase().replace(" ", ".")}@example.com`;
-  const amount = 1200 + ((index * 1370) % 9000);
-
-  if (index % 10 === 9) {
-    const body = JSON.stringify({ ref: "refs/heads/main", repository: { full_name: "riya/store" }, head_commit: { message: "Fix the basket total" } });
-    return {
-      sender: "github",
-      body,
-      headers: { "x-github-event": "push", "x-github-delivery": id, "x-hub-signature-256": `sha256=${hmac(body, process.env.GITHUB_SECRET, "hex")}` },
-    };
+// A purchase sends two events, as in a real shop: Stripe's payment, then Shopify's order.
+// Every tenth event is a GitHub push.
+export function makeSamples(count: number): Sample[] {
+  const samples: Sample[] = [];
+  const shoppers = new Set<string>();
+  while (samples.length < count) {
+    if (samples.length % 10 === 9) {
+      samples.push(push());
+      continue;
+    }
+    const purchase = makePurchase(shoppers);
+    samples.push(payment(purchase));
+    if (samples.length < count && samples.length % 10 !== 9) samples.push(order(purchase));
   }
+  return samples;
+}
 
-  if (index % 10 >= 6) {
-    // One in ten is a very large order, because real events are not all tidy.
-    const items = Array.from({ length: index % 10 === 8 ? 80 : 2 }, (_, i) => ({ title: PRODUCTS[i % PRODUCTS.length], quantity: 1 + (i % 3) }));
-    const body = JSON.stringify({ name: `#${1000 + index}`, email, total_price: (amount / 100).toFixed(2), financial_status: "paid", line_items: items });
-    return {
-      sender: "shopify",
-      body,
-      headers: { "x-shopify-topic": "orders/updated", "x-shopify-webhook-id": id, "x-shopify-hmac-sha256": hmac(body, process.env.SHOPIFY_SECRET, "base64") },
-    };
-  }
+function makePurchase(shoppers: Set<string>): Purchase {
+  let email: string;
+  do email = `${pick(FIRST_NAMES)}.${pick(LAST_NAMES)}@example.com`.toLowerCase();
+  while (shoppers.has(email)); // Nobody buys twice in one go.
+  shoppers.add(email);
 
-  const body = JSON.stringify({ id, type: "payment_intent.succeeded", data: { object: { amount, currency: "usd", receipt_email: email } } });
+  // About one order in 25 is a big one, because real events are not all small and tidy.
+  const lines = randomInt(25) === 0 ? 40 : randomInt(1, 4);
+  const items = Array.from({ length: lines }, () => ({ ...pick(PRODUCTS), quantity: randomInt(1, 3) }));
+  return { email, items, total: items.reduce((sum, item) => sum + item.price * item.quantity, 0) };
+}
+
+function payment({ email, total }: Purchase): Sample {
+  const body = JSON.stringify({ id: sampleId(), type: "payment_intent.succeeded", data: { object: { amount: total, currency: "usd", receipt_email: email } } });
   const time = Math.floor(Date.now() / 1000);
+  return { sender: "stripe", body, headers: { "stripe-signature": `t=${time},v1=${hmac(`${time}.${body}`, process.env.STRIPE_SECRET, "hex")}` } };
+}
+
+function order({ email, items, total }: Purchase): Sample {
+  const line_items = items.map(({ title, price, quantity }) => ({ title, quantity, price: (price / 100).toFixed(2) }));
+  const body = JSON.stringify({ name: `#${randomInt(10_000, 99_999)}`, email, total_price: (total / 100).toFixed(2), financial_status: "paid", line_items });
   return {
-    sender: "stripe",
+    sender: "shopify",
     body,
-    headers: { "stripe-signature": `t=${time},v1=${hmac(`${time}.${body}`, process.env.STRIPE_SECRET, "hex")}` },
+    headers: { "x-shopify-topic": "orders/updated", "x-shopify-webhook-id": sampleId(), "x-shopify-hmac-sha256": hmac(body, process.env.SHOPIFY_SECRET, "base64") },
+  };
+}
+
+function push(): Sample {
+  const body = JSON.stringify({ ref: "refs/heads/main", repository: { full_name: "riya/store" }, head_commit: { message: pick(COMMITS) } });
+  return {
+    sender: "github",
+    body,
+    headers: { "x-github-event": "push", "x-github-delivery": sampleId(), "x-hub-signature-256": `sha256=${hmac(body, process.env.GITHUB_SECRET, "hex")}` },
   };
 }
 
 // Sends samples through the same front door the real senders use. Returns how many were saved.
 export async function sendSamples(count: number, site: string) {
   const answers = await Promise.allSettled(
-    Array.from({ length: count }, async (_, index) => {
-      const { sender, headers, body } = makeSample(index);
+    makeSamples(count).map(async ({ sender, headers, body }) => {
       const response = await fetch(`${site}/api/in/${sender}`, {
         method: "POST",
         headers: { ...headers, "content-type": "application/json" },
@@ -61,4 +87,14 @@ export async function sendSamples(count: number, site: string) {
     }),
   );
   return answers.filter((answer) => answer.status === "fulfilled" && answer.value).length;
+}
+
+function sampleId() {
+  return `sample_${randomUUID()}`;
+}
+function pick<Item>(items: Item[]) {
+  return items[randomInt(items.length)];
+}
+function hmac(data: string, secret: string | undefined, encoding: "hex" | "base64") {
+  return createHmac("sha256", secret ?? "").update(data).digest(encoding);
 }

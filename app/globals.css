@@ -277,3 +277,46 @@ summary {
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* Customer search results */
+.answer {
+  margin-bottom: 0.5rem;
+  color: var(--ink);
+  font: 400 1.5rem / 1.25 Georgia, serif;
+  overflow-wrap: anywhere;
+}
+
+.group {
+  margin-top: 1.5rem;
+}
+
+.group h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.hint {
+  margin-top: 1rem;
+}
+
+dl {
+  margin: 0.25rem 0 0;
+}
+
+dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  color: var(--quiet);
+}
+
+dd {
+  margin: 0;
+  text-align: right;
+}
+
+dd.waiting {
+  color: var(--waiting);
+  font-weight: 600;
+}

@@ -3,7 +3,7 @@ import { after, beforeEach, test } from "node:test";
 import { startTestDb } from "./test-db.ts";
 
 const { sql, stop } = await startTestDb(5598);
-const { duration, findCustomer, getReport, groupByCustomer, headline, money } = await import("./report.ts");
+const { customerStory, duration, getCustomerEvents, getReport, groupByCustomer, headline, matchCustomers, money } = await import("./report.ts");
 after(stop);
 
 beforeEach(async () => {
@@ -71,7 +71,7 @@ test("an outage that ended more than 24 hours ago leaves a calm headline, but st
   assert.equal(headline(data).title, "Nothing needs you. Every event was delivered.");
   assert.equal(data.outages.length, 1);
   assert.deepEqual(groupByCustomer(data.late).map((customer) => customer.email), ["ana@example.com"]);
-  assert.equal((await findCustomer("old@")).length, 1); // Search goes back further.
+  assert.deepEqual(await matchCustomers("old@"), ["old@example.com"]); // Search goes back further.
 });
 
 test("an outage that began days ago and is still going stays at the top, in red", async () => {
@@ -133,12 +133,37 @@ test("customers still waiting come first", async () => {
   assert.equal(duration(second.lateSeconds), "19 minutes");
 });
 
-test("search finds part of an email and says if the app was down", async () => {
+test("search finds part of an email, and an exact email wins", async () => {
+  await pay("ana@example.com", 5, 5);
+  await pay("juana@example.com", 5, 5);
+  assert.equal((await matchCustomers(" ANA@ ")).length, 2);
+  assert.deepEqual(await matchCustomers("ana@example.com"), ["ana@example.com"]);
+  assert.deepEqual(await matchCustomers("nobody@example.com"), []);
+});
+
+const story = async (email: string) => customerStory(email, await getCustomerEvents(email));
+
+test("a customer's story starts with whether they paid, then whether the app got it", async () => {
   await outage(60, 40);
-  await pay("ana.reyes@example.com", 59, 40, { failed: true });
-  const [found] = await findCustomer(" Reyes ");
-  assert.equal(found.was_down, true);
-  assert.equal((await findCustomer("nobody@example.com")).length, 0);
+  await pay("ana@example.com", 59, 40, { failed: true });
+  const once = await story("ana@example.com");
+  assert.equal(once.title, "ana@example.com paid once, $49.00. The payment went through.");
+  assert.deepEqual(once.apps, ["Your Store app got it 19 minutes late."]);
+
+  await pay("ana@example.com", 10, 10);
+  const twice = await story("ana@example.com");
+  assert.equal(twice.title, "ana@example.com paid twice, $98.00 in total. Both payments went through.");
+  assert.deepEqual(twice.apps, ["Your Store app got all 2 events, 1 of them late."]);
+  assert.deepEqual([twice.undelivered.length, twice.late.length, twice.onTime.length], [0, 1, 1]);
+});
+
+test("a customer's story never says the app got a payment that is still waiting or refused", async () => {
+  await pay("ana@example.com", 1, null);
+  assert.deepEqual((await story("ana@example.com")).apps, ["Your Store app hasn’t got it yet. We keep trying."]);
+  await pay("tom@example.com", 60, null, { status: "needs_riya" });
+  const tom = await story("tom@example.com");
+  assert.deepEqual(tom.apps, ["Your Store app keeps refusing it."]);
+  assert.equal(tom.undelivered.length, 1);
 });
 
 test("durations and money read naturally", () => {

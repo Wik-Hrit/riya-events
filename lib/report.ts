@@ -173,27 +173,80 @@ export function groupByCustomer(late: LateDelivery[], now = Date.now()): Affecte
 
 function describePayments(payments: LateDelivery[]) {
   if (payments.length === 1) return `Paid ${money(payments[0].amount!, payments[0].currency)}`;
-  const currencies = new Set(payments.map((payment) => payment.currency));
-  if (currencies.size > 1) return plural(payments.length, "payment");
-  const total = sum(payments.map((payment) => Number(payment.amount)));
-  return `${plural(payments.length, "payment")}, ${money(String(total), payments[0].currency)} in total`;
+  return plural(payments.length, "payment") + inTotal(payments);
+}
+
+// Empty if the payments are in different currencies, because they can't be added up.
+function inTotal(payments: LateDelivery[]) {
+  if (new Set(payments.map((payment) => payment.currency)).size > 1) return "";
+  return `, ${money(String(sum(payments.map((payment) => Number(payment.amount)))), payments[0].currency)} in total`;
 }
 
 export type FoundEvent = LateDelivery & { was_down: boolean };
 
-// Looks through every event ever saved, not only recent ones.
-export function findCustomer(search: string) {
+// Emails that match a search. An exact match wins over partial ones.
+export async function matchCustomers(search: string) {
+  const text = search.trim().toLowerCase();
+  const rows = await sql<{ customer: string }>`
+    select customer from events where position(${text} in customer) > 0
+    group by customer order by max(received_at) desc limit 20`;
+  const emails = rows.map((row) => row.customer);
+  return emails.includes(text) ? [text] : emails;
+}
+
+// Everything we ever received for one customer, not only recent events.
+export function getCustomerEvents(email: string) {
   return sql<FoundEvent>`
     select event_id, apps.name as app, type, customer, amount, currency, status, received_at, delivered_at,
       exists (select 1 from outages where outages.app_id = apps.id
         and created_at <= coalesce(ended_at, now()) and coalesce(delivered_at, now()) >= started_at) as was_down
-    from (
-      select * from events where position(${search.trim().toLowerCase()} in customer) > 0
-      order by received_at desc limit 20
-    ) events
+    from events
     join deliveries on event_id = events.id
     join apps on apps.id = app_id
-    order by received_at desc, apps.name desc`;
+    where customer = ${email}
+    order by received_at desc, events.id desc, apps.name desc`;
+}
+
+const LATE_AFTER_SECONDS = 10;
+export function isLate(delivery: FoundEvent) {
+  return delivery.was_down || secondsLate(delivery) >= LATE_AFTER_SECONDS;
+}
+
+// Answers a customer's message: did they pay, and did each app hear about it?
+export function customerStory(email: string, deliveries: FoundEvent[]) {
+  const events = [...Map.groupBy(deliveries, (delivery) => delivery.event_id).values()];
+  const payments = events.map(([event]) => event).filter((event) => event.amount !== null);
+
+  let title: string;
+  if (payments.length === 0) title = `${email} has not paid, as far as we know. We only have ${plural(events.length, "order update")}.`;
+  else if (payments.length === 1) title = `${email} paid once, ${money(payments[0].amount!, payments[0].currency)}. The payment went through.`;
+  else title = `${email} paid ${times(payments.length)}${inTotal(payments)}. ${payments.length === 2 ? "Both" : "All"} payments went through.`;
+
+  const byApp = Map.groupBy(deliveries, (delivery) => delivery.app);
+  const undelivered = events.filter((event) => event.some((delivery) => delivery.status !== "delivered"));
+  const late = events.filter((event) => !undelivered.includes(event) && event.some(isLate));
+  return {
+    title,
+    apps: [...byApp].map(([app, own]) => appStory(app, own)),
+    undelivered,
+    late,
+    onTime: events.filter((event) => !undelivered.includes(event) && !late.includes(event)),
+  };
+}
+
+function appStory(app: string, deliveries: FoundEvent[]) {
+  const total = deliveries.length;
+  const refused = deliveries.filter((delivery) => delivery.status === "needs_riya").length;
+  const waiting = deliveries.filter((delivery) => delivery.status === "waiting").length;
+  const late = deliveries.filter(isLate);
+  if (total === 1) {
+    if (refused) return `Your ${app} keeps refusing it.`;
+    if (waiting) return `Your ${app} hasn’t got it yet. We keep trying.`;
+    return `Your ${app} got it ${late.length ? `${duration(secondsLate(late[0]))} late` : "on time"}.`;
+  }
+  if (refused) return `Your ${app} keeps refusing ${refused} of ${total} events.`;
+  if (waiting) return `Your ${app} is still missing ${waiting} of ${total} events. We keep trying.`;
+  return `Your ${app} got all ${total} events, ${late.length ? `${late.length} of them late` : "on time"}.`;
 }
 
 export function secondsLate({ received_at, delivered_at }: Pick<LateDelivery, "received_at" | "delivered_at">, now = Date.now()) {
@@ -236,7 +289,7 @@ function have(apps: unknown[]) {
   return apps.length === 1 ? "has" : "have";
 }
 function times(count: number) {
-  return count === 2 ? "twice" : `${count} times`;
+  return count === 1 ? "once" : count === 2 ? "twice" : `${count} times`;
 }
 function sum(numbers: number[]) {
   return numbers.reduce((total, number) => total + number, 0);
