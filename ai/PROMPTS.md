@@ -12,7 +12,7 @@ The prompts below are pasted exactly as I typed or spoke them, mistakes included
 
 > You said one delivery failed once and you don't know why. Every try is recorded, so look up that one and tell me what came back. Find the cause before changing anything. Also tell me in simple words: what was the bug you found earlier, how many seconds did 100 waiting events take to recover, and is this running on the live site or only my laptop?
 
-**My notes:** The AI said one delivery had failed and it didn't know why. I didn't want to ignore that, so I asked it to find the cause first. Nothing was broken: it had counted an old failure from the test before. I learned not to trust an AI's report without checking it.
+**My notes:** The AI said one delivery had failed and it didn't know why. My Claude app chat spotted this in the report. I didn't want to ignore it, so I asked it to find the cause first. Nothing was broken: it had counted an old failure from the test before. I learned not to trust an AI's report without checking it.
 
 ## 3. A prompt that failed, and how I rewrote it
 
@@ -41,7 +41,7 @@ What was set up:
 - `.claude/settings.json`: stops Claude Code adding its co-author line to commits.
 - `AGENTS.md`: written by Next.js. It tells the AI to read the guides for the installed version before writing code.
 - Claude Code's memory, on my laptop: how I like to work (simple code, few files, explain each part) and the decisions we made.
-- No custom skills and no extra agents.
+- One ready-made skill, `frontend-design`, for the site's new look. I didn't write any skills of my own or use extra agents.
 
 **My notes:** The rule that helped me most was "tell me your plan in 5 simple lines first, and wait for my OK". It let me check the plan before any code was written, and that's how the two problems in part 2 were found early. I kept the setup small because I'm new to backend work, and I didn't want to add things I couldn't explain. I removed the co-author line because I didn't like how it looked on GitHub, with Claude shown as an author. The AI use is fully shown in this folder.
 
@@ -56,6 +56,7 @@ What was set up:
 - **Claude Code**, with **Claude Opus 5.6**, for planning, code, tests and checks on the live site.
 - **Claude Code's voice mode**, for some of my prompts and my answers for the documents.
 - **A separate chat in the Claude app**, as a guide alongside Claude Code: for ideas, explanations, wording many of my prompts, and points for my answers in `PRODUCT.md`, `ARCHITECTURE.md` and this file. The Ana story above is fully mine.
+- **The `frontend-design` skill** in Claude Code, for the new colours, font and headline.
 - **Web search and page reading** inside Claude Code, for research.
 - **Playwright**, run by Claude Code, to test the live site at phone size.
 
@@ -63,4 +64,4 @@ The product itself doesn't use AI.
 
 ## Paxel report
 
-**One thing I disagree with:** _to write after the report, or say why I didn't use Paxel_
+I don't have a Paxel report. I ran it three times. It found my sessions, but each time it rejected them with "failed integrity checks". I emailed their team about it. The brief says raw sessions are enough, so I'm submitting those. Without a report, there is no point in it for me to disagree with.
