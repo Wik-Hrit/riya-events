@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { describeEvents, duration, eventTitle, getOutage, plural, secondsLate, type LateDelivery } from "../../../lib/report.ts";
+import { describeEvents, duration, eventTitle, getOutage, plural, secondsLate, times, type LateDelivery } from "../../../lib/report.ts";
 import { LocalTime, Refresh } from "../../small-parts.tsx";
 
 export const metadata: Metadata = { title: "What happened" };
@@ -32,7 +32,7 @@ export default async function OutagePage({ params }: { params: Promise<{ id: str
           <span>While it was down</span>
           <strong>We saved {plural(events.length, "event")} for it</strong>
           {events.length > 0 && <span>{describeEvents(events)}</span>}
-          <span>We tried {plural(outage.failed_tries, "time")}, and it refused each one.</span>
+          <span>We tried {times(outage.failed_tries)}, and it {outage.failed_tries === 1 ? "said no" : "said no each time"}.</span>
           {otherApps.map((app) => (
             <span key={app.name}>{app.name} got {app.on_time === events.length ? "all of them" : `${app.on_time} of them`} on time.</span>
           ))}

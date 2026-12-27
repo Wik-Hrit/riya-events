@@ -182,10 +182,8 @@ function inTotal(payments: LateDelivery[]) {
   return `, ${money(String(sum(payments.map((payment) => Number(payment.amount)))), payments[0].currency)} in total`;
 }
 
-const PAYMENT_FAILED = "payment_intent.payment_failed";
 const EVENT_NAMES: Record<string, [one: string, many: string]> = {
   "payment_intent.succeeded": ["payment", "payments"],
-  [PAYMENT_FAILED]: ["failed payment", "failed payments"],
   "orders/updated": ["order update", "order updates"],
   push: ["code push", "code pushes"],
 };
@@ -265,15 +263,10 @@ export function customerStory(email: string, deliveries: FoundEvent[]) {
   const events = [...Map.groupBy(deliveries, (delivery) => delivery.event_id).values()];
   const payments = events.map(([event]) => event).filter((event) => event.amount !== null);
 
-  const failed = deliveries.filter((delivery) => delivery.type === PAYMENT_FAILED);
-  const failures = new Set(failed.map((delivery) => delivery.event_id)).size;
-
   let title: string;
-  if (payments.length === 0 && failures > 0) title = `${email} tried to pay ${times(failures)}, and it failed. We have no successful payment.`;
-  else if (payments.length === 0) title = `${email} has not paid, as far as we know. We only have ${describeEvents(events.map(([event]) => event))}.`;
+  if (payments.length === 0) title = `${email} has not paid, as far as we know. We only have ${describeEvents(events.map(([event]) => event))}.`;
   else if (payments.length === 1) title = `${email} paid once, ${money(payments[0].amount!, payments[0].currency)}. The payment went through.`;
   else title = `${email} paid ${times(payments.length)}${inTotal(payments)}. ${payments.length === 2 ? "Both" : "All"} payments went through.`;
-  if (payments.length > 0 && failures > 0) title += ` ${plural(failures, "other try", "other tries")} failed.`;
 
   const byApp = Map.groupBy(deliveries, (delivery) => delivery.app);
   const undelivered = events.filter((event) => event.some((delivery) => delivery.status !== "delivered"));
@@ -299,7 +292,9 @@ function appStory(app: string, deliveries: FoundEvent[]) {
   }
   if (refused) return `Your ${app} keeps refusing ${refused} of ${total} events.`;
   if (waiting) return `Your ${app} is still missing ${waiting} of ${total} events. We keep trying.`;
-  return `Your ${app} got all ${total} events, ${late.length ? `${late.length} of them late` : "on time"}.`;
+  const all = total === 2 ? "both events" : `all ${total} events`;
+  if (late.length === total) return `Your ${app} got ${all}, but late.`;
+  return `Your ${app} got ${all}, ${late.length ? `${late.length} of them late` : "on time"}.`;
 }
 
 export function secondsLate({ received_at, delivered_at }: Pick<LateDelivery, "received_at" | "delivered_at">, now = Date.now()) {
@@ -341,7 +336,7 @@ function names(apps: { name: string }[]) {
 function have(apps: unknown[]) {
   return apps.length === 1 ? "has" : "have";
 }
-function times(count: number) {
+export function times(count: number) {
   return count === 1 ? "once" : count === 2 ? "twice" : `${count} times`;
 }
 function sum(numbers: number[]) {

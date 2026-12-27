@@ -30,12 +30,7 @@ export function makeSamples(count: number): Sample[] {
       continue;
     }
     const purchase = makePurchase(shoppers);
-    // About one card in eight is refused at first, and some of those shoppers give up.
-    if (randomInt(8) === 0 && samples.length + 1 < count && samples.length % 10 !== 8) {
-      samples.push(payment(purchase, "payment_failed"));
-      if (randomInt(3) === 0) continue;
-    }
-    samples.push(payment(purchase, "succeeded"));
+    samples.push(payment(purchase));
     if (samples.length < count && samples.length % 10 !== 9) samples.push(order(purchase));
   }
   return samples;
@@ -53,8 +48,8 @@ function makePurchase(shoppers: Set<string>): Purchase {
   return { email, items, total: items.reduce((sum, item) => sum + item.price * item.quantity, 0) };
 }
 
-function payment({ email, total }: Purchase, result: "succeeded" | "payment_failed"): Sample {
-  const body = JSON.stringify({ id: sampleId(), type: `payment_intent.${result}`, data: { object: { amount: total, currency: "usd", receipt_email: email } } });
+function payment({ email, total }: Purchase): Sample {
+  const body = JSON.stringify({ id: sampleId(), type: "payment_intent.succeeded", data: { object: { amount: total, currency: "usd", receipt_email: email } } });
   const time = Math.floor(Date.now() / 1000);
   return { sender: "stripe", body, headers: { "stripe-signature": `t=${time},v1=${hmac(`${time}.${body}`, process.env.STRIPE_SECRET, "hex")}` } };
 }

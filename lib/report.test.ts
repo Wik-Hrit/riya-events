@@ -153,7 +153,7 @@ test("a customer's story starts with whether they paid, then whether the app got
   await pay("ana@example.com", 10, 10);
   const twice = await story("ana@example.com");
   assert.equal(twice.title, "ana@example.com paid twice, $98.00 in total. Both payments went through.");
-  assert.deepEqual(twice.apps, ["Your Store app got all 2 events, 1 of them late."]);
+  assert.deepEqual(twice.apps, ["Your Store app got both events, 1 of them late."]);
   assert.deepEqual([twice.undelivered.length, twice.late.length, twice.onTime.length], [0, 1, 1]);
 });
 
@@ -187,13 +187,4 @@ test("one outage tells its whole story", async () => {
   assert.equal(describeEvents(story!.events), "2 payments");
   assert.deepEqual(story!.otherApps, [{ name: "Email app", on_time: 2 }]);
   assert.equal(await getOutage("999"), null);
-});
-
-test("a customer's failed payments are counted apart from the ones that went through", async () => {
-  await pay("ana@example.com", 10, 10);
-  await pay("ana@example.com", 5, 5);
-  await sql`update events set type = 'payment_intent.payment_failed', amount = null where id = 1`;
-  assert.equal((await story("ana@example.com")).title, "ana@example.com paid once, $49.00. The payment went through. 1 other try failed.");
-  await sql`delete from events where id = 2`;
-  assert.equal((await story("ana@example.com")).title, "ana@example.com tried to pay once, and it failed. We have no successful payment.");
 });
