@@ -16,6 +16,9 @@ const PRODUCTS = [
 ];
 const COMMITS = ["Fix the basket total", "Speed up the product page", "Update delivery prices", "Show stock on mobile"];
 
+// The practice Store app can be told to refuse payments that use this coupon.
+export const BROKEN_COUPON = "WINTER25";
+
 type Sample = { sender: string; body: string; headers: Record<string, string> };
 type Purchase = { email: string; items: { title: string; price: number; quantity: number }[]; total: number };
 
@@ -48,8 +51,8 @@ function makePurchase(shoppers: Set<string>): Purchase {
   return { email, items, total: items.reduce((sum, item) => sum + item.price * item.quantity, 0) };
 }
 
-function payment({ email, total }: Purchase): Sample {
-  const body = JSON.stringify({ id: sampleId(), type: "payment_intent.succeeded", data: { object: { amount: total, currency: "usd", receipt_email: email } } });
+function payment({ email, total }: Purchase, coupon?: string): Sample {
+  const body = JSON.stringify({ id: sampleId(), type: "payment_intent.succeeded", data: { object: { amount: total, currency: "usd", receipt_email: email, metadata: { coupon } } } });
   const time = Math.floor(Date.now() / 1000);
   return { sender: "stripe", body, headers: { "stripe-signature": `t=${time},v1=${hmac(`${time}.${body}`, process.env.STRIPE_SECRET, "hex")}` } };
 }
@@ -74,9 +77,17 @@ function push(): Sample {
 }
 
 // Sends samples through the same front door the real senders use. Returns how many were saved.
-export async function sendSamples(count: number, site: string) {
+export function sendSamples(count: number, site: string) {
+  return sendAll(makeSamples(count), site);
+}
+
+export function sendBrokenPayment(site: string) {
+  return sendAll([payment(makePurchase(new Set()), BROKEN_COUPON)], site);
+}
+
+async function sendAll(samples: Sample[], site: string) {
   const answers = await Promise.allSettled(
-    makeSamples(count).map(async ({ sender, headers, body }) => {
+    samples.map(async ({ sender, headers, body }) => {
       const response = await fetch(`${site}/api/in/${sender}`, {
         method: "POST",
         headers: { ...headers, "content-type": "application/json" },

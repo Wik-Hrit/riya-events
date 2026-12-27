@@ -7,7 +7,7 @@ const TIMEOUT_MS = 10_000;
 const WORK_FOR_MS = 40_000;
 // How long an event waits after its 1st, 2nd, 3rd... failure. The last gap repeats for ever,
 // so we never give up on an event.
-const RETRY_GAPS_SECONDS = [5, 30, 120, 600, 1800, 3600];
+const RETRY_GAPS_SECONDS = [5, 10, 20, 120, 600, 1800, 3600];
 // If an app refuses one event this many times while accepting others, Riya needs to look.
 const REFUSALS_BEFORE_RIYA = 3;
 const SIGNATURE_HEADERS = /signature|hmac/;
@@ -118,7 +118,7 @@ async function send(app: App, delivery: Delivery) {
   return accepted;
 }
 
-async function post(app: App, delivery: Delivery) {
+export async function post(app: Pick<App, "url" | "secret">, delivery: Pick<Delivery, "event_id" | "headers" | "body">) {
   const id = `event_${delivery.event_id}`; // The same on every try, so apps can spot repeats.
   const time = String(Math.floor(Date.now() / 1000));
   const original = Object.entries(delivery.headers).filter(([key]) => !SIGNATURE_HEADERS.test(key));

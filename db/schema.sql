@@ -94,3 +94,17 @@ drop index if exists deliveries_waiting;
 
 -- Counts an event's tries once we know the app is accepting others, so the event itself is the problem.
 alter table deliveries add column if not exists refusals int not null default 0;
+
+-- True for a try that Riya started by pressing "Send again".
+alter table attempts add column if not exists by_hand boolean not null default false;
+
+-- Practice: makes an app refuse payments that use one coupon, whatever its mode.
+alter table apps add column if not exists practice_refuses boolean not null default false;
+
+-- Practice: the events each app has handled, so it can ignore repeats as a real app should.
+create table if not exists practice_handled (
+  app_id   text not null references apps,
+  event_id text not null,
+  primary key (app_id, event_id)
+);
+alter table practice_handled enable row level security;

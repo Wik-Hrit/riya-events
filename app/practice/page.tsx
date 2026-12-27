@@ -9,9 +9,10 @@ export const maxDuration = 60;
 
 export default async function PracticePage() {
   const apps = await sql<PracticeApp>`
-    select apps.id, name, practice_mode as mode, down_since is not null as is_down,
+    select apps.id, name, practice_mode as mode, practice_refuses as refuses, down_since is not null as is_down,
       count(*) filter (where status = 'delivered')::int as delivered,
-      count(*) filter (where status <> 'delivered')::int as waiting
+      count(*) filter (where status = 'waiting')::int as waiting,
+      count(*) filter (where status = 'needs_riya')::int as refused
     from apps left join deliveries on app_id = apps.id
     group by apps.id order by name desc`.catch((error) => {
     console.error("Could not read the practice apps:", error);

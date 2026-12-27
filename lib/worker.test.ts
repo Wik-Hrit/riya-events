@@ -7,6 +7,7 @@ import { startTestDb } from "./test-db.ts";
 // These tests use a real temporary Postgres and real web servers.
 const { sql, stop } = await startTestDb(5599);
 const { runWorker } = await import("./worker.ts");
+const { sendDeliveredAgain, sendMissingAgain } = await import("./resend.ts");
 
 // A pretend app. `answer` decides the status for each event body.
 function pretendApp() {
@@ -212,4 +213,31 @@ test("an app that comes back and drops again looks down, and its events are not 
   assert.equal(await count("store", "needs_riya"), 0);
   const [app] = await sql`select down_since from apps where id = 'store'`;
   assert.ok(app.down_since);
+});
+
+test("sending 100 events again never repeats the delivered ones, even if pressed twice", async () => {
+  // One outage held up 100 events. 88 were delivered and the app refused 12.
+  const refused = numbered(12);
+  await addEvents(...numbered(100));
+  await runWorker();
+  await sql`update deliveries set status = 'needs_riya', delivered_at = null, next_try_at = now() + interval '1 hour' where app_id = 'store' and event_id <= 12`;
+  await sql`insert into outages (app_id, started_at, ended_at) values ('store', now() - interval '1 hour', now())`;
+
+  store.received.length = 0;
+  const [{ id }] = await sql`select id from outages where app_id = 'store' limit 1`;
+  const [message] = await Promise.all([sendMissingAgain({ outageId: id }), sendMissingAgain({ outageId: id })]);
+  assert.equal(message, "Sending 12 deliveries again. 88 skipped, because they were already delivered.");
+  await Promise.all([runWorker(), runWorker()]);
+  assert.deepEqual([...store.received].sort(), refused.sort());
+  assert.equal(await sendMissingAgain({ outageId: id }), "Nothing to send. 100 skipped, because they were already delivered.");
+});
+
+test("a delivered event sent again by hand goes once, with the same id, even on a double tap", async () => {
+  await addEvents("one");
+  await runWorker();
+  await sql`update deliveries set last_tried_at = now() - interval '1 minute'`;
+  const [{ id }] = await sql`select id from deliveries where app_id = 'store'`;
+  await Promise.all([sendDeliveredAgain(id), sendDeliveredAgain(id)]);
+  assert.deepEqual(store.ids, ["event_1", "event_1"]);
+  assert.equal(await count("store", "delivered"), 1);
 });

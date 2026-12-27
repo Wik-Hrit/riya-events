@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useTransition } from "react";
 
 // Keeps a page current while someone is looking at it.
 export function Refresh({ everyMs }: { everyMs: number }) {
@@ -41,5 +41,22 @@ export function CopyEmails({ emails }: { emails: string[] }) {
     <button className="secondary" onClick={copy}>
       <span aria-live="polite">{label}</span>
     </button>
+  );
+}
+
+// A button that runs something on the server and says what happened.
+export function ActionButton({ label, action, hint = "" }: { label: string; action: () => Promise<string>; hint?: string }) {
+  const [message, setMessage] = useState("");
+  const [working, startWorking] = useTransition();
+  function run() {
+    startWorking(async () => {
+      setMessage(await action().catch(() => "Nothing was confirmed. Check your connection and try again."));
+    });
+  }
+  return (
+    <div className="action">
+      <button onClick={run} disabled={working}>{working ? "Working…" : label}</button>
+      <p role="status">{message || hint}</p>
+    </div>
   );
 }

@@ -2,7 +2,7 @@
 
 import { refresh } from "next/cache";
 import { sql } from "../../lib/db.ts";
-import { sendSamples } from "../../lib/samples.ts";
+import { sendBrokenPayment, sendSamples } from "../../lib/samples.ts";
 import { siteUrl } from "../../lib/worker.ts";
 
 // This page is public, so it accepts only these choices and has an hourly limit.
@@ -24,6 +24,25 @@ export async function send(count: number): Promise<string> {
   } catch (error) {
     console.error("Could not send samples:", error);
     return "We can’t reach the database, so nothing was sent. Please try again.";
+  }
+}
+
+// Sends a payment the Store app always refuses, then a normal one. Accepting the second
+// proves the app is working, so the first payment is the problem.
+export async function setRefusing(refuses: boolean): Promise<string> {
+  try {
+    if (!refuses) {
+      await sql`update apps set practice_refuses = false where id = 'store'`;
+      refresh();
+      return "Fixed. Now open your report and tap Send again.";
+    }
+    await sql`update apps set practice_refuses = true, practice_mode = 'ok' where id = 'store'`;
+    const saved = (await sendBrokenPayment(siteUrl())) + (await sendSamples(1, siteUrl()));
+    refresh();
+    return saved === 2 ? "Sent. Your report turns red in under a minute." : "Not everything was saved. Please try again.";
+  } catch (error) {
+    console.error("Could not send a broken payment:", error);
+    return "We can’t reach the database. Please try again.";
   }
 }
 

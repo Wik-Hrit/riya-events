@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { describeEvents, duration, eventTitle, getOutage, plural, secondsLate, times, type LateDelivery } from "../../../lib/report.ts";
-import { LocalTime, Refresh } from "../../small-parts.tsx";
+import { sendAgain } from "../../actions.ts";
+import { ActionButton, LocalTime, Refresh } from "../../small-parts.tsx";
 
 export const metadata: Metadata = { title: "What happened" };
 const EVENTS_SHOWN = 10;
@@ -60,6 +61,7 @@ export default async function OutagePage({ params }: { params: Promise<{ id: str
 
       <section>
         <h2>Every event that had to wait</h2>
+        <ActionButton label="Send anything missing again" action={sendAgain.bind(null, "outage", outage.id)} hint="Events already delivered are skipped, so no order is created twice." />
         <EventList events={events.slice(0, EVENTS_SHOWN)} />
         {events.length > EVENTS_SHOWN && (
           <details>
@@ -77,7 +79,7 @@ function EventList({ events }: { events: LateDelivery[] }) {
     <ul>
       {events.map((event) => (
         <li key={event.event_id}>
-          <strong>{eventTitle(event)}</strong>
+          <Link href={`/event/${event.event_id}`}>{eventTitle(event)}</Link>
           {event.customer && <Link href={`/?customer=${encodeURIComponent(event.customer)}#customer`}>{event.customer}</Link>}
           <span>
             Arrived <LocalTime iso={event.received_at.toISOString()} seconds />, {event.status === "delivered" ? `delivered ${duration(secondsLate(event))} late` : "still waiting"}

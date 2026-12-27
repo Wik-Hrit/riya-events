@@ -64,7 +64,7 @@ export async function getReport(): Promise<Report> {
       where deliveries.app_id = outages.app_id
         and attempts.started_at between outages.started_at and outages.ended_at
         and finished_at is not null and (answer_status is null or answer_status not between 200 and 299)
-      having count(distinct deliveries.id) > 1 or bool_or(delivered_at < outages.ended_at + interval '5 minutes')
+      having count(distinct deliveries.id) > 1 or bool_or(delivered_at < outages.ended_at + interval '30 seconds')
     ))
     order by started_at desc`;
 

@@ -1,10 +1,10 @@
 "use client";
 
 import { useOptimistic, useState, useTransition } from "react";
-import { Refresh } from "../small-parts.tsx";
-import { send, setMode } from "./actions.ts";
+import { ActionButton, Refresh } from "../small-parts.tsx";
+import { send, setMode, setRefusing } from "./actions.ts";
 
-export type PracticeApp = { id: string; name: string; mode: string; is_down: boolean; delivered: number; waiting: number };
+export type PracticeApp = { id: string; name: string; mode: string; is_down: boolean; delivered: number; waiting: number; refuses: boolean; refused: number };
 
 const MODES = [
   { value: "ok", label: "Works", meaning: "Accepts every event." },
@@ -22,6 +22,14 @@ export function Practice({ apps }: { apps: PracticeApp[] }) {
         ))}
       </section>
       <SendButtons />
+      <section className="send">
+        <h2>See what “needs you” looks like</h2>
+        {apps.some((app) => app.refuses) ? (
+          <ActionButton key="fix" label="Fix the Store app" action={setRefusing.bind(null, false)} />
+        ) : (
+          <ActionButton key="break" label="Send a payment it refuses" action={setRefusing.bind(null, true)} hint="The Store app will keep refusing this one payment." />
+        )}
+      </section>
     </>
   );
 }
@@ -50,14 +58,15 @@ function AppSwitch({ app }: { app: PracticeApp }) {
         ))}
       </div>
       <p>{error || MODES.find(({ value }) => value === mode)?.meaning}</p>
-      <p className={app.is_down ? "state trouble" : "state"}>{describe(app)}</p>
+      <p className={app.is_down ? "state trouble" : app.refused > 0 ? "state needs-riya" : "state"}>{describe(app)}</p>
     </fieldset>
   );
 }
 
-function describe({ is_down, waiting, delivered }: PracticeApp) {
+function describe({ is_down, waiting, delivered, refused }: PracticeApp) {
   const events = waiting === 1 ? "1 event" : `${waiting} events`;
   if (is_down) return `Down. ${events} waiting safely.`;
+  if (refused > 0) return `Refusing ${refused === 1 ? "1 event" : `${refused} events`}. Needs you.`;
   if (waiting > 0) return `Delivering. ${events} to go.`;
   return delivered > 0 ? `All caught up. ${delivered} delivered.` : "Nothing sent yet.";
 }

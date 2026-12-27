@@ -1,6 +1,7 @@
 import Link from "next/link";
 import * as report from "../lib/report.ts";
-import { CopyEmails, LocalTime, Refresh } from "./small-parts.tsx";
+import { sendAgain } from "./actions.ts";
+import { ActionButton, CopyEmails, LocalTime, Refresh } from "./small-parts.tsx";
 
 export const dynamic = "force-dynamic";
 
@@ -55,6 +56,7 @@ export default async function MorningReport({ searchParams }: Props) {
       {customers.length > 0 && <Affected customers={customers} isRecent={data.outages.some((outage) => outage.is_recent)} />}
       {data.outages.length > 0 && <Outages outages={data.outages} />}
 
+      {data.everEvents && <Link href="/events" className="button secondary">All events</Link>}{" "}
       <Link href="/practice" className="button">{data.everEvents ? "Practice an outage" : "Try it with sample events"}</Link>
     </main>
   );
@@ -67,12 +69,13 @@ function Stuck({ events }: { events: report.StuckEvent[] }) {
       <ul>
         {events.slice(0, CUSTOMERS_SHOWN).map((event) => (
           <li key={`${event.event_id} ${event.app}`}>
-            <strong>{event.customer ?? report.eventTitle(event)}</strong>
+            <Link href={`/event/${event.event_id}`}>{event.customer ?? report.eventTitle(event)}</Link>
             <span>{report.eventTitle(event)}. {event.app} refused it {report.plural(event.tries, "time")}. Its last answer: {answer(event)}</span>
           </li>
         ))}
       </ul>
       {events.length > CUSTOMERS_SHOWN && <p>And {events.length - CUSTOMERS_SHOWN} more.</p>}
+      <ActionButton label={events.length === 1 ? "Send again" : `Send all ${events.length} again`} action={sendAgain.bind(null, "refused", "")} hint="Fix your app first, then send again. Anything already delivered is skipped." />
     </section>
   );
 }
@@ -115,7 +118,7 @@ function Group({ title, events }: { title: string; events: report.FoundEvent[][]
   if (events.length === 0) return null;
   const row = (deliveries: report.FoundEvent[]) => (
     <li key={deliveries[0].event_id}>
-      <strong>{report.eventTitle(deliveries[0])}</strong>
+      <Link href={`/event/${deliveries[0].event_id}`}>{report.eventTitle(deliveries[0])}</Link>
       <span><LocalTime iso={deliveries[0].received_at.toISOString()} /></span>
       <dl>
         {deliveries.map((delivery) => (
