@@ -1,5 +1,7 @@
 import Link from "next/link";
+import { getAlerts, type Alert } from "../lib/alerts.ts";
 import * as report from "../lib/report.ts";
+import { AlertLine } from "./alert-line.tsx";
 import { sendAgain } from "./actions.ts";
 import { ActionButton, CopyEmails, LocalTime, Refresh } from "./small-parts.tsx";
 
@@ -7,6 +9,7 @@ export const dynamic = "force-dynamic";
 
 const CUSTOMERS_SHOWN = 6;
 const OUTAGES_SHOWN = 5;
+const ALERTS_SHOWN = 5;
 const SHORTEST_SEARCH = 3;
 
 type Props = { searchParams: Promise<{ customer?: string | string[] }> };
@@ -15,10 +18,12 @@ export default async function MorningReport({ searchParams }: Props) {
   const { customer } = await searchParams;
   const search = String(customer ?? "").trim();
   let data: report.Report;
+  let alerts: Alert[];
   let matches: string[] = [];
   let found: report.FoundEvent[] = [];
   try {
     data = await report.getReport();
+    alerts = await getAlerts();
     if (search.length >= SHORTEST_SEARCH) matches = await report.matchCustomers(search);
     if (matches.length === 1) found = await report.getCustomerEvents(matches[0]);
   } catch (error) {
@@ -42,6 +47,8 @@ export default async function MorningReport({ searchParams }: Props) {
       <p className="detail">{detail}</p>
       {data.apps.map((app) => app.down_seconds !== null && <p key={app.name}>{app.name}’s last answer: {answer(app)}</p>)}
 
+      {alerts.filter((alert) => !alert.resolved_at).map((alert) => <p key={alert.id}><AlertLine alert={alert} /></p>)}
+
       {data.stuck.length > 0 && <Stuck events={data.stuck} />}
       {data.everEvents && (
         <section id="customer">
@@ -55,6 +62,7 @@ export default async function MorningReport({ searchParams }: Props) {
       )}
       {customers.length > 0 && <Affected customers={customers} isRecent={data.outages.some((outage) => outage.is_recent)} />}
       {data.outages.length > 0 && <Outages outages={data.outages} />}
+      {alerts.length > 0 && <Alerts alerts={alerts.slice(0, ALERTS_SHOWN)} />}
 
       {data.everEvents && <Link href="/events" className="button secondary">All events</Link>}{" "}
       <Link href="/practice" className="button">{data.everEvents ? "Practice an outage" : "Try it with sample events"}</Link>
@@ -190,6 +198,22 @@ function Outages({ outages }: { outages: report.Outage[] }) {
           <ul>{outages.slice(OUTAGES_SHOWN).map(row)}</ul>
         </details>
       )}
+    </section>
+  );
+}
+
+function Alerts({ alerts }: { alerts: Alert[] }) {
+  return (
+    <section>
+      <h2>Latest alerts</h2>
+      <ul>
+        {alerts.map((alert) => (
+          <li key={alert.id}>
+            <strong>{alert.app} {alert.kind === "down" ? "stayed down" : "kept refusing an event"}</strong>
+            <span><AlertLine alert={alert} /></span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

@@ -28,7 +28,7 @@ beforeEach(async () => {
   for (const app of [store, email]) app.server.close();
   store = pretendApp();
   email = pretendApp();
-  await sql`truncate events, deliveries, attempts, outages restart identity`;
+  await sql`truncate events, deliveries, attempts, outages, alerts restart identity`;
   await sql`update apps set last_success_at = null, down_since = null, next_test_at = null, turn_ends_at = null`;
   for (const [id, app] of [["store", store], ["email", email]] as const) {
     await new Promise<void>((ready) => app.server.listen(0, "127.0.0.1", ready));
@@ -240,4 +240,70 @@ test("a delivered event sent again by hand goes once, with the same id, even on 
   await Promise.all([sendDeliveredAgain(id), sendDeliveredAgain(id)]);
   assert.deepEqual(store.ids, ["event_1", "event_1"]);
   assert.equal(await count("store", "delivered"), 1);
+});
+
+// A pretend Discord that remembers its messages.
+async function pretendDiscord(status = 204) {
+  const discord = pretendApp();
+  discord.answer = async () => status;
+  await new Promise<void>((ready) => discord.server.listen(0, "127.0.0.1", ready));
+  process.env.DISCORD_WEBHOOK_URL = `http://127.0.0.1:${(discord.server.address() as AddressInfo).port}/`;
+  return discord;
+}
+const refuse = () => sql`update deliveries set status = 'needs_riya', delivered_at = null, next_try_at = now() + interval '1 hour' where app_id = 'store'`;
+
+test("each problem sends one Discord message, however many workers and events there are", async (t) => {
+  const discord = await pretendDiscord();
+  t.after(() => discord.server.close());
+  await addEvents("one", "two");
+  await runWorker();
+  assert.equal(discord.received.length, 0);
+
+  await refuse();
+  await Promise.all(Array.from({ length: 5 }, () => runWorker()));
+  await runWorker();
+  assert.equal(discord.received.length, 1);
+  assert.match(JSON.parse(discord.received[0]).content, /Store app keeps refusing 2 events/);
+
+  // Fixed, then broken again: that is a new problem.
+  await sql`update deliveries set status = 'delivered'`;
+  await runWorker();
+  await refuse();
+  await runWorker();
+  assert.equal(discord.received.length, 2);
+});
+
+test("an app down for 10 minutes sends one message, a shorter outage none", async (t) => {
+  const discord = await pretendDiscord();
+  t.after(() => discord.server.close());
+  store.answer = async () => 500;
+  await addEvents("one");
+  await runWorker();
+  assert.equal(discord.received.length, 0);
+  await sql`update apps set down_since = now() - interval '11 minutes' where id = 'store'`;
+  await runWorker();
+  await runWorker();
+  assert.equal(discord.received.length, 1);
+});
+
+test("a message Discord refuses is tried again, and the hourly limit holds", async (t) => {
+  const discord = await pretendDiscord(500);
+  t.after(() => discord.server.close());
+  await addEvents("one");
+  await runWorker();
+  await refuse();
+  await runWorker();
+  assert.equal((await sql`select error from alerts`)[0].error, "Discord answered 500.");
+
+  discord.answer = async () => 204;
+  await sql`update alerts set claimed_at = now() - interval '2 minutes'`;
+  await runWorker();
+  assert.equal(discord.received.length, 2);
+  assert.ok((await sql`select sent_at from alerts`)[0].sent_at);
+
+  await sql`update alerts set resolved_at = now()`;
+  await sql`insert into alerts (app_id, kind, resolved_at, sent_at) select 'store', 'refused', now(), now() from generate_series(1, 5)`;
+  await runWorker();
+  assert.equal(discord.received.length, 2);
+  assert.equal((await sql`select held_back from alerts order by id desc limit 1`)[0].held_back, true);
 });

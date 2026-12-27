@@ -3,7 +3,7 @@
 import { refresh } from "next/cache";
 import { sql } from "../../lib/db.ts";
 import { sendBrokenPayment, sendSamples } from "../../lib/samples.ts";
-import { siteUrl } from "../../lib/worker.ts";
+import { siteUrl } from "../../lib/site.ts";
 
 // This page is public, so it accepts only these choices and has an hourly limit.
 const COUNTS = [1, 10, 100];

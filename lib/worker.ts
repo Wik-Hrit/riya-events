@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "./db.ts";
+import { checkAlerts } from "./alerts.ts";
 import { signDelivery } from "./signing.ts";
+import { siteUrl } from "./site.ts";
 
 const BATCH_SIZE = 5;
 const TIMEOUT_MS = 10_000;
@@ -33,6 +35,7 @@ export async function runWorker() {
   for (const result of results) {
     if (result.status === "rejected") console.error("The worker stopped early:", result.reason);
   }
+  await checkAlerts();
 }
 
 async function sendToApp(appId: string, stopAt: number) {
@@ -169,10 +172,4 @@ async function markDown(app: App) {
       down_since = coalesce(down_since, now()),
       next_test_at = now() + case when down_since < now() - interval '1 hour' then interval '29 seconds' else interval '4 seconds' end
     where id = ${app.id}`;
-}
-
-// The practice apps live on this site, so their addresses are just paths.
-export function siteUrl() {
-  const live = process.env.VERCEL_PROJECT_PRODUCTION_URL;
-  return live ? `https://${live}` : `http://localhost:${process.env.PORT ?? 3000}`;
 }

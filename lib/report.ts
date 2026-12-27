@@ -18,7 +18,7 @@ export type StuckEvent = { event_id: string; app: string; type: string; customer
 type AppState = { name: string; down_seconds: number | null; undelivered: number; oldest_seconds: number | null; answer_status: number | null; answer: string | null };
 export type Report = { recentEvents: number; everEvents: boolean; apps: AppState[]; stuck: StuckEvent[]; outages: Outage[]; late: LateDelivery[] };
 
-const DOWN_TOO_LONG_SECONDS = 10 * 60;
+export const DOWN_TOO_LONG_SECONDS = 10 * 60;
 // New events are normally delivered within a second or two. Older ones mean an app is behind.
 const BEHIND_AFTER_SECONDS = 30;
 

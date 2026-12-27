@@ -108,3 +108,18 @@ create table if not exists practice_handled (
   primary key (app_id, event_id)
 );
 alter table practice_handled enable row level security;
+
+-- One row per problem that needs Riya, so each problem sends one message and no more.
+create table if not exists alerts (
+  id          bigint generated always as identity primary key,
+  app_id      text not null references apps,
+  kind        text not null check (kind in ('refused', 'down')),
+  started_at  timestamptz not null default now(),
+  resolved_at timestamptz,
+  claimed_at  timestamptz,
+  sent_at     timestamptz,
+  held_back   boolean not null default false,
+  error       text
+);
+create unique index if not exists alerts_one_open on alerts (app_id, kind) where resolved_at is null;
+alter table alerts enable row level security;
