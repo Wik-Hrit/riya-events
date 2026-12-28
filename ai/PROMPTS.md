@@ -55,7 +55,7 @@ What was set up:
 
 - **Claude Code**, with **Claude Opus 5.6**, for planning, code, tests and checks on the live site.
 - **Claude Code's voice mode**, for some of my prompts and my answers for the documents.
-- **A separate chat in the Claude app**, as a guide alongside Claude Code: for ideas, explanations, wording many of my prompts, and points for my answers in `PRODUCT.md`, `ARCHITECTURE.md` and this file. The Ana story above is fully mine.
+- Claude app, to understand the assignment, plan my work, and word many of my prompts and answers. All the code was written with Claude Code. Only the Claude Code session is included here.
 - **The `frontend-design` skill** in Claude Code, for the new colours, font and headline.
 - **Web search and page reading** inside Claude Code, for research.
 - **Playwright**, run by Claude Code, to test the live site at phone size.
@@ -64,4 +64,4 @@ The product itself doesn't use AI.
 
 ## Paxel report
 
-I don't have a Paxel report. I ran it four times, on two days. It found my sessions, but each time it rejected them with the same error, "failed integrity checks". I emailed their team about it, and they haven't replied yet. The brief says raw sessions are enough, so I'm submitting those. Without a report, there is no point in it for me to disagree with.
+I don't have a Paxel report. I ran it four times, on two days. It found my sessions, but each time it rejected them with the same error, "failed integrity checks". I emailed their team about it, and they haven't replied yet. The brief says raw sessions are enough, so I'm submitting my Claude Code session. Without a report, there is no point in it for me to disagree with.
