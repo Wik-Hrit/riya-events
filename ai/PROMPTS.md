@@ -64,4 +64,4 @@ The product itself doesn't use AI.
 
 ## Paxel report
 
-I don't have a Paxel report. I ran it three times. It found my sessions, but each time it rejected them with "failed integrity checks". I emailed their team about it. The brief says raw sessions are enough, so I'm submitting those. Without a report, there is no point in it for me to disagree with.
+I don't have a Paxel report. I ran it four times, on two days. It found my sessions, but each time it rejected them with the same error, "failed integrity checks". I emailed their team about it, and they haven't replied yet. The brief says raw sessions are enough, so I'm submitting those. Without a report, there is no point in it for me to disagree with.
