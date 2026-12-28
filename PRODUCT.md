@@ -12,7 +12,7 @@ So the most important thing she needs to do is **find out who was affected**, an
 
 Without this tool, Riya has to open Stripe, Shopify and GitHub one by one, plus her own logs. Each one behaves differently. Stripe and Shopify try again by themselves for a while. GitHub never does. Then she has to work out by herself which customers were affected.
 
-I haven't used Hookdeck. Claude read its homepage for me. The page talks about queues, routing and replaying events. Claude didn't see affected customers or a simple outage summary there.
+I haven't used Hookdeck. Claude looked it up for me. Hookdeck's own site says it keeps incoming events in a safe queue. We didn't check whether it shows affected customers or a simple outage summary.
 
 ## What this does differently
 
